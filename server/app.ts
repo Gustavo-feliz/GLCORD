@@ -27,8 +27,9 @@ export async function buildApp(config: Config, logger: boolean | object = false)
 
   const app = Fastify({
     logger,
-    // Só acredita no IP informado por um proxy da própria máquina ou da rede interna (Tailscale, Caddy, Docker).
-    trustProxy: 'loopback, linklocal, uniquelocal',
+    // Só acredita no IP informado por um proxy da própria máquina ou da rede interna (Tailscale, Caddy, Docker, Railway).
+    // Sem isso, os limites de tentativas contariam todo mundo como uma pessoa só.
+    trustProxy: 'loopback, linklocal, uniquelocal, 100.64.0.0/10',
     bodyLimit: 64 * 1024,
     requestTimeout: 0,
   });

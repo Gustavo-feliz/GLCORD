@@ -55,9 +55,18 @@ Bom saber:
 - O site e os arquivos do chat passam pelo Funnel, que tem limite de velocidade. A chamada não passa por ele.
 - Para fechar para a internet: `tailscale funnel reset`.
 
-**Antes de mandar o link**, vale preencher o `SIGNUP_CODE` (seção 5): só cria conta quem souber o código.
+**Antes de mandar o link**, vale preencher o `SIGNUP_CODE` (seção 6): só cria conta quem souber o código.
 
-## 3. Servidor próprio (no ar com o seu computador desligado)
+## 3. Railway (no ar direto do GitHub, sem mexer em servidor)
+
+1. Em [railway.com](https://railway.com), crie um projeto com **Deploy from GitHub repo** e escolha este repositório. O `Dockerfile` já é usado sozinho.
+2. Antes de criar contas, adicione um **volume** ao serviço com o caminho `/app/data`. **Sem ele, contas e mensagens somem a cada atualização.**
+3. Em **Settings > Networking**, clique em **Generate Domain**. O endereço já vem com HTTPS.
+4. Em **Variables**, se quiser, preencha `SIGNUP_CODE` (só cria conta quem souber o código) e `MAX_UPLOAD_MB` (no plano grátis o disco é pequeno: use `50`).
+
+Cada `git push` no repositório atualiza o site. Deixe **uma réplica só**: quem está online e em chamada fica na memória do servidor.
+
+## 4. Servidor próprio (no ar com o seu computador desligado)
 
 Precisa de um servidor Linux com Docker e de um domínio apontando para o IP dele, com as portas 80 e 443 abertas.
 
@@ -74,7 +83,7 @@ Para levar as contas e o histórico do seu computador, copie a pasta `data` para
 
 Atualizar: `git pull && docker compose --profile dominio up -d --build`.
 
-Não use a Vercel: o GLCORD precisa de conexão permanente e de disco.
+Não use a Vercel: ela não guarda arquivos em disco, e o GLCORD guarda ali as contas, as mensagens e os envios.
 
 ### TURN (opcional)
 
@@ -91,7 +100,7 @@ Algumas redes, principalmente de celular, bloqueiam a conexão direta. Quando is
 
 As senhas do TURN são criadas pelo GLCORD para cada pessoa e vencem em 12 horas. Se o GLCORD roda no seu computador, `TURN_URLS` e `TURN_SECRET` podem apontar para um coturn em outro servidor.
 
-## 4. Backup
+## 5. Backup
 
 Tudo está na pasta **`data`**: contas, amigos, códigos, mensagens, fotos e arquivos.
 
@@ -101,7 +110,7 @@ Tudo está na pasta **`data`**: contas, amigos, códigos, mensagens, fotos e arq
 
 Para restaurar, coloque a pasta de volta. Copie sempre a pasta inteira, com o GLCORD desligado: com ele ligado a cópia do banco pode sair incompleta.
 
-## 5. Ajustes
+## 6. Ajustes
 
 Copie `.env.example` para `.env`, mude o que quiser e reinicie.
 
@@ -122,7 +131,7 @@ npm run senha -- "Nome da pessoa"
 
 No Docker: `docker compose exec glcord node dist/server/reset-password.js "Nome da pessoa"`.
 
-## 6. O que os navegadores não deixam
+## 7. O que os navegadores não deixam
 
 - Celular não compartilha a própria tela pelo navegador. O botão some e a pessoa assiste normalmente.
 - O som da tela depende do navegador e do sistema. No Chrome e no Edge do Windows, marque a opção de compartilhar o áudio na janela de escolha. Firefox e Safari não enviam.
@@ -131,7 +140,7 @@ No Docker: `docker compose exec glcord node dist/server/reset-password.js "Nome 
 - No iPhone a página não controla o volume: dá para silenciar uma pessoa, não para abaixar.
 - Quem compartilha envia uma cópia da tela para cada pessoa que assiste. Com muita gente, a internet de quem compartilha é o limite.
 
-## 7. Mexer no código
+## 8. Mexer no código
 
 ```
 npm run dev:server   # servidor em http://localhost:3000
