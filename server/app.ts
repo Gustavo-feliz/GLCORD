@@ -87,7 +87,7 @@ export async function buildApp(config: Config, logger: boolean | object = false)
   });
 
   app.setNotFoundHandler((request, reply) => {
-    const isPage = request.method === 'GET' && !request.url.startsWith('/api/') && !/\.\w+$/.test(request.url.split('?')[0]!);
+    const isPage = ['GET', 'HEAD'].includes(request.method) && !request.url.startsWith('/api/') && !/\.\w+$/.test(request.url.split('?')[0]!);
     if (!isPage) return reply.code(404).send({ error: 'Não encontrado.' });
     if (!existsSync(path.join(config.webDir, 'index.html'))) return reply.code(503).type('text/plain; charset=utf-8').send('Falta montar a interface. Rode: npm run build');
     return reply
