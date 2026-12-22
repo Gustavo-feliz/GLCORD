@@ -412,6 +412,7 @@ export const engine = {
     } catch (error) {
       const { name, message } = error as DOMException;
       if (name === 'NotAllowedError' && /system/i.test(message)) toast('O sistema não deixa o navegador gravar a tela. Libere nas configurações do computador.');
+      else if (name === 'NotReadableError' && /audio/i.test(message)) toast('O computador não liberou o som dessa tela. Compartilhe de novo com o som desmarcado.');
       else if (name !== 'NotAllowedError' && name !== 'AbortError') toast('Não consegui capturar essa tela. Tente outra janela.');
       return; // Fechou a escolha sem escolher: não é erro.
     }
