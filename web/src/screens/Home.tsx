@@ -51,7 +51,7 @@ function CodeEntry() {
   };
   return (
     <section className="overflow-hidden rounded-lg border border-linha xl:col-span-2">
-      <PinWall ref={wall} text={code.replace(/-$/, '')} mono pin={7} className="h-36 w-full sm:h-56" />
+      <PinWall ref={wall} text={code.replace(/-$/, '') || 'GLCORD'} mono={code !== ''} pin={7} className="h-36 w-full sm:h-56" />
       <form onSubmit={submit} className="grid gap-x-3 gap-y-3 border-t border-linha p-4 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:p-5">
         <label htmlFor="code" className="text-lg font-extrabold sm:col-span-3">Entrar com código</label>
         <input

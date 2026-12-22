@@ -114,7 +114,7 @@ function carve(text: string, mono: boolean, cols: number, rows: number, wide: nu
   if (words.length === 1 && text.length > 11) options.push([text.slice(0, Math.ceil(text.length / 2)), text.slice(Math.ceil(text.length / 2))]);
   let best = { lines: options[0]!, size: 0 };
   for (const lines of options) {
-    const size = Math.min((wide * 0.84 * 20) / measure(lines, 20), (tall * 0.74) / (lines.length * 1.02));
+    const size = Math.min((wide * 0.76 * 20) / measure(lines, 20), (tall * 0.74) / (lines.length * 1.02));
     if (size > best.size) best = { lines, size };
   }
   c.font = family.replace('%', best.size.toFixed(1));

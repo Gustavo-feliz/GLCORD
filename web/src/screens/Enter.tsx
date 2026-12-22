@@ -4,12 +4,12 @@ import { api, errorText } from '../lib/api.ts';
 import { app, signedIn } from '../lib/app.ts';
 import { reducesMotion } from '../lib/settings.ts';
 import { readLocal, useStore, writeLocal } from '../lib/store.ts';
-import { Logo } from '../ui/Logo.tsx';
+import { Mark } from '../ui/Logo.tsx';
 import { PinWall, type PinWallHandle } from '../ui/PinWall.tsx';
 
 const phone = matchMedia('(max-width: 1023px)');
 
-/** A abertura: a parede escreve o nome da pessoa enquanto ela digita. */
+/** A abertura: a marca em relevo, que treme a cada tecla, e o que o site faz para quem nunca viu. */
 export function Enter({ code }: { code: string | null }) {
   const needsCode = useStore(app, (s) => s.config.signupCodeRequired);
   const [isNew, setIsNew] = useState(() => !readLocal('hasAccount', false));
@@ -47,17 +47,20 @@ export function Enter({ code }: { code: string | null }) {
       wall.current?.tap(2);
     }
   };
-  const shown = name.trim() || code || '';
 
   return (
     <main className="relative min-h-(--tela) overflow-hidden lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(400px,30rem)]">
-      <PinWall ref={wall} text={shown.slice(0, 20)} mono={!name.trim() && code !== null} pin={small ? 6.5 : 10} className="h-[32dvh] min-h-48 w-full lg:h-(--tela)" />
-      <section className={`relative flex flex-col bg-tinta px-6 pt-6 pb-8 transition-opacity duration-300 sm:px-12 lg:min-h-(--tela) lg:border-l lg:border-linha lg:pt-10 ${leaving ? 'opacity-0' : ''}`}>
-        <Logo />
+      <PinWall ref={wall} text="GLCORD" pin={small ? 5 : 10} className="h-[24dvh] min-h-40 w-full lg:h-(--tela)" />
+      <div className={`px-6 pt-6 transition-opacity duration-300 sm:px-12 lg:pointer-events-none lg:absolute lg:bottom-0 lg:left-0 lg:w-[calc(100%-30rem)] lg:p-12 ${leaving ? 'opacity-0' : ''}`}>
+        <h1 className="font-title text-[clamp(2.25rem,4.2vw,4rem)] leading-[1.02] text-balance">A turma toda, na mesma sala.</h1>
+        <p className={`mt-4 max-w-[46ch] text-suave lg:block lg:text-lg ${isNew ? '' : 'hidden'}`}>Fale por voz, ligue a câmera, mostre a tela e mande vídeos. Abre no navegador, sem instalar nada.</p>
+      </div>
+      <section className={`relative flex flex-col bg-tinta px-6 pt-2 pb-8 transition-opacity duration-300 sm:px-12 lg:min-h-(--tela) lg:border-l lg:border-linha lg:pt-10 ${leaving ? 'opacity-0' : ''}`}>
+        <div className="hidden lg:block"><Mark className="h-7" /></div>
         <form onSubmit={submit} className="my-auto grid w-full gap-5 pt-7 lg:pt-6">
           <div className="mb-2">
-            <h1 className="font-title text-[clamp(2.75rem,8vw,4.25rem)] leading-[0.98]">{isNew ? 'Como te chamam?' : 'Bom te ver de volta.'}</h1>
-            {code && <p className="mt-4 text-suave">Depois você vai direto para <span className="font-mono whitespace-nowrap text-papel">{code}</span></p>}
+            <h2 className="text-2xl font-extrabold lg:text-3xl">{isNew ? 'Crie sua conta' : 'Entre na sua conta'}</h2>
+            {code && <p className="mt-3 text-suave">Depois você vai direto para <span className="font-mono whitespace-nowrap text-papel">{code}</span></p>}
           </div>
           <label className="grid gap-2 text-sm text-suave">
             Nome

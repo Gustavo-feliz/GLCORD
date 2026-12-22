@@ -33,7 +33,7 @@ test('entrada, início e sala vazia', async () => {
     visitor.context = await visitor.browser.newContext({ viewport: { width: w, height: h } });
     visitor.page = await visitor.context.newPage();
     await visitor.page.goto(`${server.url}/c/GL-7K4M-Q2`);
-    await expect(visitor.page.getByRole('heading')).toBeVisible();
+    await expect(visitor.page.getByRole('heading', { level: 1 })).toBeVisible();
     await shot(visitor, `1-entrar-${w}`);
   }
   await visitor.browser.close();
