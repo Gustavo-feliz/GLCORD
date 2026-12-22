@@ -22,7 +22,7 @@ export function Home() {
           <span className="shrink-0 font-mono text-sm text-suave">{people(inside)}</span>
         </button>
       )}
-      <main className="grid flex-1 content-start gap-y-14 pt-4 pb-16 lg:grid-cols-[minmax(0,1.6fr)_minmax(320px,1fr)] lg:pt-12">
+      <main className="grid flex-1 content-start gap-y-14 pt-4 pb-16 lg:content-stretch lg:grid-cols-[minmax(0,1.6fr)_minmax(320px,1fr)] lg:pt-12">
         <div className="lg:border-r lg:border-linha lg:pr-14">
           <CodeEntry />
           <Recents />
@@ -131,8 +131,10 @@ const presenceText: Record<Presence, string> = { online: 'online', 'in-call': 'e
 const order: Record<Presence, number> = { 'in-call': 0, online: 1, offline: 2 };
 
 export function PresenceMark({ presence }: { presence: Presence }) {
-  const shape = { online: 'bg-papel', 'in-call': 'bg-papel ring-2 ring-papel ring-offset-2 ring-offset-tinta', offline: 'border border-fraco' }[presence];
-  return <span className={`size-2 shrink-0 rounded-[2px] ${shape}`} aria-hidden="true" />;
+  if (presence === 'in-call') {
+    return <span className="flex h-2.5 shrink-0 items-end gap-[2px]" aria-hidden="true"><i className="h-1.5 w-[2px] bg-papel" /><i className="h-2.5 w-[2px] bg-papel" /><i className="h-1 w-[2px] bg-papel" /></span>;
+  }
+  return <span className={`size-2 shrink-0 rounded-[2px] ${presence === 'online' ? 'bg-papel' : 'border border-fraco'}`} aria-hidden="true" />;
 }
 
 export const addFriend = async (name: string) => {

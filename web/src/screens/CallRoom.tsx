@@ -114,7 +114,7 @@ function Controls() {
   const off = 'border-papel bg-papel text-tinta hover:not-disabled:bg-suave';
   const text = 'max-sm:sr-only';
   return (
-    <footer className="flex shrink-0 items-center justify-center gap-2 px-2 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+    <footer className={`flex shrink-0 items-center justify-center gap-2 px-2 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] ${open ? 'max-lg:[@media(max-height:500px)]:hidden' : ''}`}>
       <button type="button" className={`${base} ${live ? '' : off}`} aria-busy={micBusy} aria-label={live ? 'Desligar microfone' : 'Ligar microfone'} title="Atalho: M" onClick={devices.toggleMic}>
         {live ? <Mic /> : <MicOff />}<span className={text}>{live ? 'Microfone' : 'Sem som'}</span>
       </button>

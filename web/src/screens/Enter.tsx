@@ -36,7 +36,7 @@ export function Enter({ code }: { code: string | null }) {
           <h1 className="font-title text-[clamp(3.25rem,10vw,7.5rem)] leading-[0.95] tracking-[-0.01em]">
             {isNew ? <>Como te<br />chamam?</> : <>Entra<br />aí.</>}
           </h1>
-          {code && <p className="mt-6 text-lg text-suave">Você vai direto para a chamada <span className="font-mono text-papel">{code}</span></p>}
+          {code && <p className="mt-6 text-lg text-suave">Você vai direto para a chamada <span className="font-mono whitespace-nowrap text-papel">{code}</span></p>}
         </div>
         <form onSubmit={submit} className="grid w-full max-w-md gap-4 lg:justify-self-end">
           <label className="grid gap-2 text-sm text-suave">

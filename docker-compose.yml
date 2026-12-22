@@ -1,0 +1,38 @@
+services:
+  glcord:
+    build: .
+    restart: unless-stopped
+    # Só a própria máquina enxerga a porta 3000. Quem atende a internet é o Caddy (abaixo) ou o Tailscale.
+    ports: ["127.0.0.1:3000:3000"]
+    volumes: ["./data:/app/data"]
+    environment:
+      SIGNUP_CODE: ${SIGNUP_CODE:-}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-500}
+      STUN_URLS: ${STUN_URLS:-stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478}
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SECRET: ${TURN_SECRET:-}
+
+  # HTTPS automático com o seu domínio: docker compose --profile dominio up -d
+  caddy:
+    profiles: [dominio]
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes: ["caddy:/data"]
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to glcord:3000
+
+  # TURN, para redes que bloqueiam conexão direta: docker compose --profile dominio --profile turn up -d
+  turn:
+    profiles: [turn]
+    image: coturn/coturn:4
+    restart: unless-stopped
+    network_mode: host
+    command: >-
+      -n --realm=${DOMAIN:-glcord} --use-auth-secret --static-auth-secret=${TURN_SECRET:-}
+      --external-ip=${PUBLIC_IP:-} --listening-port=3478 --min-port=49160 --max-port=49260
+      --no-tls --no-dtls --no-cli --no-multicast-peers --total-quota=64
+      --denied-peer-ip=10.0.0.0-10.255.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255
+      --denied-peer-ip=192.168.0.0-192.168.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255
+
+volumes:
+  caddy:

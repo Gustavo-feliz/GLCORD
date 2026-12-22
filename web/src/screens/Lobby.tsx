@@ -83,12 +83,12 @@ export function Lobby({ code }: { code: string }) {
   };
   return (
     <Shell>
-      <div className="grid gap-x-14 gap-y-10 lg:grid-cols-[minmax(0,1.35fr)_minmax(340px,1fr)]">
-        <div className="min-w-0">
+      <div className="grid gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,1.35fr)_minmax(340px,1fr)] lg:grid-rows-[auto_1fr]">
+        <div className="min-w-0 max-lg:order-2 lg:row-span-2">
           <Preview />
           <div className="mt-5"><DevicePicker /></div>
         </div>
-        <div className="flex min-w-0 flex-col gap-8 max-lg:-order-1">
+        <div className="flex min-w-0 flex-col gap-8 max-lg:order-1">
           <section>
             {details.nickname && <h1 className="mb-1 truncate text-xl font-bold">{details.nickname}</h1>}
             <p className="font-mono text-[clamp(2.5rem,11.5vw,3.5rem)] leading-tight font-medium tracking-[-0.03em] whitespace-nowrap select-all">{details.code}</p>
@@ -111,6 +111,8 @@ export function Lobby({ code }: { code: string }) {
               {elsewhere && <p className="mt-2 text-center text-sm text-suave">Você sai da outra chamada ao entrar nesta.</p>}
             </div>
           </section>
+        </div>
+        <div className="flex min-w-0 flex-col gap-8 max-lg:order-3">
           <section className="border-t border-linha pt-6">
             <h2 className="mb-4 text-lg font-bold">Chamar amigos</h2>
             <InvitePanel call={details} peers={peers} />
@@ -145,12 +147,12 @@ function Preview() {
       <div className="relative aspect-video overflow-hidden rounded-lg border border-linha bg-s1">
         {s.camOn && stream ? <LiveVideo stream={stream} mirrored waiting="abrindo a câmera" /> : (
           <div className="grid size-full place-items-center">
-            {s.camBusy ? <p className="font-mono text-[13px] text-suave">abrindo a câmera</p> : <Avatar user={me} className="size-24 text-3xl" />}
+            {s.camBusy ? <p className="font-mono text-[13px] text-suave">abrindo a câmera</p> : <Avatar user={me} className="size-16 text-xl max-sm:-translate-y-5 sm:size-24 sm:text-3xl" />}
           </div>
         )}
         <div className="absolute inset-x-3 bottom-3 flex justify-between gap-2">
-          <Toggle on={s.micOn && !!s.mic} busy={s.micBusy} press={devices.toggleMic} label={s.micOn && s.mic ? 'Microfone ligado' : 'Microfone desligado'} icons={[<Mic key="on" />, <MicOff key="off" />]} />
-          <Toggle on={s.camOn} busy={s.camBusy} press={devices.toggleCam} label={s.camOn ? 'Câmera ligada' : 'Câmera desligada'} icons={[<Cam key="on" />, <CamOff key="off" />]} />
+          <Toggle on={s.micOn && !!s.mic} busy={s.micBusy} press={devices.toggleMic} name="Microfone" state={s.micOn && s.mic ? 'ligado' : 'desligado'} icons={[<Mic key="on" />, <MicOff key="off" />]} />
+          <Toggle on={s.camOn} busy={s.camBusy} press={devices.toggleCam} name="Câmera" state={s.camOn ? 'ligada' : 'desligada'} icons={[<Cam key="on" />, <CamOff key="off" />]} />
         </div>
       </div>
       <Level active={s.micOn && !!s.mic} />
@@ -159,10 +161,10 @@ function Preview() {
   );
 }
 
-function Toggle({ on, busy, press, label, icons }: { on: boolean; busy: boolean; press: () => void; label: string; icons: [React.ReactNode, React.ReactNode] }) {
+function Toggle({ on, busy, press, name, state, icons }: { on: boolean; busy: boolean; press: () => void; name: string; state: string; icons: [React.ReactNode, React.ReactNode] }) {
   return (
-    <button type="button" className="btn bg-tinta" aria-pressed={on} aria-busy={busy} onClick={press}>
-      {icons[on ? 0 : 1]}<span className="text-sm">{label}</span>
+    <button type="button" className={`btn ${on ? 'bg-tinta' : 'border-papel bg-papel text-tinta hover:not-disabled:bg-suave'}`} aria-pressed={on} aria-busy={busy} aria-label={`${name} ${state}`} onClick={press}>
+      {icons[on ? 0 : 1]}<span className="text-sm">{name}<span className="max-sm:hidden"> {state}</span></span>
     </button>
   );
 }

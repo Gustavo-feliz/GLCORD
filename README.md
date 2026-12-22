@@ -1,0 +1,134 @@
+# GLCORD
+
+Chamadas com voz, câmera, tela compartilhada e chat com vídeos, para você e seus amigos. Até 8 pessoas por chamada.
+
+Tudo fica no seu computador (ou no seu servidor). A voz, a câmera e a tela vão direto de um navegador para o outro; o servidor só apresenta uma pessoa à outra e guarda o chat.
+
+## 1. Rodar no seu computador (Windows)
+
+1. Instale o **Node.js LTS** em <https://nodejs.org> (versão 22.13 ou mais nova).
+2. Abra a pasta do projeto e dê dois cliques em **`iniciar.bat`**. Na primeira vez ele instala tudo.
+3. Quando aparecer `GLCORD no ar`, abra <http://localhost:3000>.
+
+Pelo terminal é a mesma coisa:
+
+```
+npm ci
+npm start
+```
+
+Para testar sozinho, abra uma segunda conta em uma janela anônima e entre com o código da primeira.
+
+Para desligar, feche a janela ou aperte `Ctrl+C`.
+
+## 2. Abrir para os amigos (Tailscale Funnel)
+
+O Funnel dá um endereço `https://` fixo para o seu computador, sem mexer no roteador. Os amigos não instalam nada. Ele está em todos os planos do Tailscale, inclusive o gratuito.
+
+1. Instale o Tailscale em <https://tailscale.com/download> e entre com a sua conta.
+2. Deixe o GLCORD aberto (`iniciar.bat`).
+3. Dê dois cliques em **`abrir-para-amigos.bat`**. Ele roda `tailscale funnel --bg 3000`.
+4. Na primeira vez aparece um link do Tailscale para você autorizar o Funnel. Abra, aceite e, se for preciso, rode o `.bat` de novo.
+5. Ele mostra o seu endereço, algo como `https://seu-pc.nome-da-rede.ts.net`. Mande para os amigos.
+
+Bom saber:
+
+- Na primeira vez o endereço pode levar até 10 minutos para funcionar fora da sua casa.
+- O computador precisa ficar ligado, sem suspender, com o GLCORD aberto.
+- Entre você também pelo endereço `https://...ts.net`. Assim os links que você copia já servem para os amigos.
+- O site e os arquivos do chat passam pelo Funnel, que tem limite de velocidade. A chamada não passa por ele.
+- Para fechar para a internet: `tailscale funnel reset`.
+
+**Antes de mandar o link**, vale preencher o `SIGNUP_CODE` (seção 5): só cria conta quem souber o código.
+
+## 3. Servidor próprio (no ar com o seu computador desligado)
+
+Precisa de um servidor Linux com Docker e de um domínio apontando para o IP dele, com as portas 80 e 443 abertas.
+
+```
+git clone <seu repositório> glcord && cd glcord
+cp .env.example .env
+nano .env            # preencha DOMAIN e, de preferência, SIGNUP_CODE
+docker compose --profile dominio up -d --build
+```
+
+O Caddy cuida do HTTPS sozinho. Abra `https://seu-dominio`.
+
+Para levar as contas e o histórico do seu computador, copie a pasta `data` para dentro da pasta do projeto no servidor antes de subir.
+
+Atualizar: `git pull && docker compose --profile dominio up -d --build`.
+
+Não use a Vercel: o GLCORD precisa de conexão permanente e de disco.
+
+### TURN (opcional)
+
+Algumas redes, principalmente de celular, bloqueiam a conexão direta. Quando isso acontece, o site avisa quem não conseguiu se conectar com quem. Um servidor TURN resolve, repassando a chamada. No servidor próprio:
+
+1. No `.env`, preencha:
+   ```
+   PUBLIC_IP=<IP público do servidor>
+   TURN_SECRET=<um texto longo e aleatório>
+   TURN_URLS=turn:seu-dominio:3478?transport=udp,turn:seu-dominio:3478?transport=tcp
+   ```
+2. Abra no firewall as portas 3478 (TCP e UDP) e 49160 a 49260 (UDP).
+3. Rode `docker compose --profile dominio --profile turn up -d --build`.
+
+As senhas do TURN são criadas pelo GLCORD para cada pessoa e vencem em 12 horas. Se o GLCORD roda no seu computador, `TURN_URLS` e `TURN_SECRET` podem apontar para um coturn em outro servidor.
+
+## 4. Backup
+
+Tudo está na pasta **`data`**: contas, amigos, códigos, mensagens, fotos e arquivos.
+
+1. Desligue o GLCORD (`Ctrl+C` ou `docker compose stop`).
+2. Copie a pasta `data` inteira para outro lugar.
+3. Ligue de novo.
+
+Para restaurar, coloque a pasta de volta. Copie sempre a pasta inteira, com o GLCORD desligado: com ele ligado a cópia do banco pode sair incompleta.
+
+## 5. Ajustes
+
+Copie `.env.example` para `.env`, mude o que quiser e reinicie.
+
+| Nome | Para que serve |
+| --- | --- |
+| `PORT` | Porta do site. Padrão: 3000. Se mudar, troque também no `abrir-para-amigos.bat`. |
+| `SIGNUP_CODE` | Se preenchido, só cria conta quem souber. |
+| `MAX_UPLOAD_MB` | Tamanho máximo de cada arquivo. Padrão: 500. |
+| `DATA_DIR` | Onde ficam os dados. Padrão: `data`. |
+| `STUN_URLS` | Ajuda os navegadores a se acharem. Já vem pronto. |
+| `TURN_URLS`, `TURN_SECRET` | TURN opcional. |
+
+**Alguém esqueceu a senha?** Rode no computador do servidor. Ele mostra uma senha nova:
+
+```
+npm run senha -- "Nome da pessoa"
+```
+
+No Docker: `docker compose exec glcord node dist/server/reset-password.js "Nome da pessoa"`.
+
+## 6. O que os navegadores não deixam
+
+- Celular não compartilha a própria tela pelo navegador. O botão some e a pessoa assiste normalmente.
+- O som da tela depende do navegador e do sistema. No Chrome e no Edge do Windows, marque a opção de compartilhar o áudio na janela de escolha. Firefox e Safari não enviam.
+- No iPhone a página não controla o volume: dá para silenciar uma pessoa, não para abaixar.
+- Quem compartilha envia uma cópia da tela para cada pessoa que assiste. Com muita gente, a internet de quem compartilha é o limite.
+
+## 7. Mexer no código
+
+```
+npm run dev:server   # servidor em http://localhost:3000
+npm run dev:web      # interface em http://localhost:5173, com atualização na hora
+npm run typecheck
+npm test             # regras, API, segurança e reinício do servidor
+npm run test:e2e     # navegadores de verdade; rode npm run build antes. Usa o Chrome e o ffmpeg
+```
+
+`REDE=1 npx playwright test rede` (Linux, como root) põe cada navegador em uma rede separada e testa queda de internet, troca de IP e TURN.
+
+| Pasta | O que tem |
+| --- | --- |
+| `server/` | Fastify, Socket.IO, SQLite e as migrations |
+| `shared/` | Tipos e constantes usados pelos dois lados |
+| `web/src/call/` | WebRTC: conexões, dispositivos e ajuste de banda |
+| `web/src/chat/` | Chat e envio de arquivos em partes |
+| `web/src/screens/`, `web/src/ui/` | Telas e componentes |

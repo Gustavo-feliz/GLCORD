@@ -3,7 +3,7 @@ let context: AudioContext | null = null;
 /** Um AudioContext só, criado no primeiro toque (antes disso o navegador não deixa tocar som). */
 export function audioContext(): AudioContext {
   context ??= new AudioContext();
-  if (context.state === 'suspended') void context.resume().catch(() => {});
+  if (context.state !== 'running') void context.resume().catch(() => {});
   return context;
 }
 for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => audioContext(), { capture: true });

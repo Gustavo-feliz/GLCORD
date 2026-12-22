@@ -99,7 +99,7 @@ function Text({ text }: { text: string }) {
       {text.split(/(https?:\/\/[^\s<>"]+)/g).map((part, i) => {
         if (i % 2 === 0) return part;
         const url = part.replace(/[.,;:!?)\]}'*]+$/, '');
-        return <span key={i}><a className="link break-all" href={url} target="_blank" rel="noopener noreferrer nofollow">{url}</a>{part.slice(url.length)}</span>;
+        return <span key={i}><a className="link [overflow-wrap:anywhere]" href={url} target="_blank" rel="noopener noreferrer nofollow">{url}</a>{part.slice(url.length)}</span>;
       })}
     </p>
   );
@@ -109,10 +109,10 @@ function Message({ message: m, joined, myId, low, reply, zoom }: {
   message: ChatMessage; joined: boolean; myId: string; low: boolean; reply: () => void; zoom: (file: ChatFile) => void;
 }) {
   return (
-    <article id={`m${m.id}`} className={`group relative grid grid-cols-[32px_minmax(0,1fr)] gap-x-3 ${joined ? 'pt-1' : 'pt-4'}`}>
+    <article id={`m${m.id}`} className={`group relative grid grid-cols-[32px_minmax(0,1fr)] gap-x-3 pr-7 ${joined ? 'pt-1' : 'pt-4'}`}>
       {joined ? <span /> : <Avatar user={m.author} className="size-8 text-xs" />}
       <div className="min-w-0">
-        {!joined && <p className="mb-0.5 flex items-baseline gap-2 pr-10"><b className="truncate text-sm">{m.author.name}</b><time className="font-mono text-xs text-fraco">{clock.format(m.createdAt)}</time></p>}
+        {!joined && <p className="mb-0.5 flex items-baseline gap-2"><b className="truncate text-sm">{m.author.name}</b><time className="font-mono text-xs text-fraco">{clock.format(m.createdAt)}</time></p>}
         {m.deleted ? <p className="font-mono text-[13px] text-fraco">mensagem apagada</p> : (
           <>
             {m.replyTo && (
@@ -136,8 +136,8 @@ function Message({ message: m, joined, myId, low, reply, zoom }: {
         )}
       </div>
       {!m.deleted && (
-        <div className={`absolute right-[-8px] transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-[[aria-expanded=true]]:z-10 has-[[aria-expanded=true]]:opacity-100 pointer-fine:opacity-0 ${joined ? '-top-2' : 'top-1.5'}`}>
-          <Menu label={`Opções da mensagem de ${m.author.name}`} trigger={<More className="size-[18px]" />} triggerClass="btn-icon bg-tinta size-11 pointer-fine:size-9" up={low}>
+        <div className={`absolute right-[-12px] transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-[[aria-expanded=true]]:z-10 has-[[aria-expanded=true]]:opacity-100 pointer-fine:opacity-0 ${joined ? '-top-1.5' : 'top-1.5'}`}>
+          <Menu label={`Opções da mensagem de ${m.author.name}`} trigger={<More className="size-[18px]" />} triggerClass="btn-icon size-11 pointer-fine:size-9" up={low}>
             {(close) => (
               <>
                 <div className="flex justify-between border-b border-linha pb-1.5">
@@ -202,7 +202,7 @@ function Pending({ item: o }: { item: Outgoing }) {
     : o.status === 'offline' ? 'Sem internet. Continuo de onde parou.'
     : o.status === 'queued' ? 'Na fila' : null;
   return (
-    <div className="grid grid-cols-[32px_minmax(0,1fr)] gap-x-3 pt-3">
+    <div className="grid grid-cols-[32px_minmax(0,1fr)] gap-x-3 pt-3 pr-7">
       <span />
       {o.file ? (
         <div className="rounded-md border border-borda p-3">
