@@ -28,6 +28,15 @@ Para desligar, feche a janela ou aperte `Ctrl+C`.
 3. Extraia o zip novo por cima da pasta atual, aceitando substituir os arquivos. A pasta `data` não vem no zip, então contas, amigos, chamadas e mensagens continuam lá.
 4. Abra o `iniciar.bat`. O banco se atualiza sozinho na primeira vez. Depois disso, a versão antiga não abre mais esse banco: para voltar, use a cópia do passo 2.
 
+## Usar
+
+- **Criar um servidor:** botão `+` na barra da esquerda. Ele já vem com um canal de texto e um de voz. Mande o convite `SV-…` para os amigos; o link também serve para quem ainda não tem conta.
+- **Cargos e permissões:** clique no nome do servidor, depois em Configurações do servidor. Só o dono mexe em cargos.
+- **Conversa direta e ligação:** clique em um amigo na tela inicial.
+- **Chamada rápida:** Criar chamada, na tela inicial, gera um código `GL-…` que funciona sem servidor nenhum.
+- **Ir para qualquer lugar:** `Ctrl + K`.
+- **Suas configurações:** botão ao lado do seu nome, embaixo à esquerda.
+
 ## 2. Abrir para os amigos (Tailscale Funnel)
 
 O Funnel dá um endereço `https://` fixo para o seu computador, sem mexer no roteador. Os amigos não instalam nada. Ele está em todos os planos do Tailscale, inclusive o gratuito.
