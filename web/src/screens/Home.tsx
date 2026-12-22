@@ -116,8 +116,8 @@ function Recent({ item }: { item: CallSummary }) {
         <>
           <button type="button" onClick={() => navigate(callPath(item.code))} className="group grid min-h-16 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 rounded-sm text-left sm:grid-cols-[auto_minmax(0,1fr)_auto]">
             <span className="font-mono text-lg font-medium underline decoration-transparent underline-offset-4 transition-colors group-hover:decoration-papel">{item.code}</span>
-            <span className="col-start-1 row-start-2 truncate text-suave sm:col-start-2 sm:row-start-1">{item.nickname}</span>
-            <span className={`row-span-2 font-mono text-[13px] sm:row-span-1 ${item.online ? 'text-papel' : 'text-fraco'}`}>{item.online ? `${people(item.online)} agora` : when(item.lastUsedAt)}</span>
+            <span className={`col-start-1 row-start-2 truncate text-suave sm:col-start-2 sm:row-start-1 ${item.nickname ? '' : 'max-sm:hidden'}`}>{item.nickname}</span>
+            <span className={`font-mono text-[13px] ${item.nickname ? 'row-span-2 sm:row-span-1' : ''} ${item.online ? 'text-papel' : 'text-fraco'}`}>{item.online ? `${people(item.online)} agora` : when(item.lastUsedAt)}</span>
           </button>
           <button type="button" className="btn-icon" aria-label={`Apelidar ${item.code}`} title="Apelidar" onClick={() => setEditing(true)}><Pencil className="size-[18px]" /></button>
           <ActionButton className="btn-icon -mr-3" aria-label={`Remover ${item.code} da lista`} title="Remover da lista" run={() => api('DELETE', `/api/calls/${item.id}/recent`)}><Close className="size-[18px]" /></ActionButton>
