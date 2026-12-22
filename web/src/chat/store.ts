@@ -58,7 +58,7 @@ call.subscribe(() => {
   const callId = phase === 'in' ? details!.id : phase === 'idle' ? null : chat.get().callId;
   if (callId === chat.get().callId) return;
   for (const item of chat.get().outgoing) cancel(item.clientId);
-  chat.set({ ...empty, callId });
+  chat.set({ ...empty, callId, open: chat.get().open });
   if (callId) void load();
 });
 

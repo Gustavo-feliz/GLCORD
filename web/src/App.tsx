@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { normalizeCode } from '../../shared/constants.ts';
 import { call } from './call/engine.ts';
+import './chat/store.ts';
 import { app, start } from './lib/app.ts';
 import { navigate, usePath } from './lib/router.ts';
 import { useStore } from './lib/store.ts';
