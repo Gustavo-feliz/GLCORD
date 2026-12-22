@@ -101,9 +101,14 @@ export class Person {
     await expect(video).toBeVisible();
     await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.videoWidth), { timeout: 20_000 }).toBeGreaterThan(0);
     const read = () => video.evaluate((v: HTMLVideoElement) => ({ frames: v.getVideoPlaybackQuality().totalVideoFrames, time: v.currentTime, w: v.videoWidth, h: v.videoHeight }));
-    const a = await read();
+    let a = await read();
     await this.page.waitForTimeout(ms);
-    const b = await read();
+    let b = await read();
+    if (b.frames < a.frames) { // A conexão foi refeita no meio da medida: mede de novo.
+      a = b;
+      await this.page.waitForTimeout(ms);
+      b = await read();
+    }
     expect(b.frames, `${this.name} vendo ${selector}: quadros`).toBeGreaterThan(a.frames + 3);
     expect(b.time, `${this.name} vendo ${selector}: relógio`).toBeGreaterThan(a.time);
     return { fps: (b.frames - a.frames) / (ms / 1000), ...b };

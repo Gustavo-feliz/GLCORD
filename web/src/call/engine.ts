@@ -36,6 +36,8 @@ interface Remote {
   /** Desde quando está sem conexão. null = conectado. */
   downSince: number | null;
   lastTry: number;
+  /** Tentativas desde que caiu, contando só as feitas com o servidor alcançável. */
+  tries: number;
   everConnected: boolean;
 }
 
@@ -114,7 +116,7 @@ function addRemote(peerId: string) {
     link: null as unknown as PeerLink,
     streams: { mic: new MediaStream(), cam: new MediaStream(), screen: new MediaStream(), screenAudio: new MediaStream() },
     audio: { mic: element(), screenAudio: element() },
-    downSince: Date.now(), lastTry: Date.now(), everConnected: false,
+    downSince: Date.now(), lastTry: Date.now(), tries: 0, everConnected: false,
   };
   remotes.set(peerId, remote);
   remote.link = createLink(peerId);
@@ -183,6 +185,7 @@ function refreshStatus(peerId: string) {
   if (up) {
     if (!remote.everConnected || remote.downSince !== null) for (const el of Object.values(remote.audio)) play(el);
     remote.downSince = null;
+    remote.tries = 0;
     remote.everConnected = true;
   } else {
     remote.downSince ??= Date.now();
@@ -199,8 +202,7 @@ function retry(peerId: string, minGap: number) {
   if (call.get().peers.find((p) => p.peerId === peerId)?.reconnecting) return;
   remote.lastTry = Date.now();
   const { link } = remote;
-  const downFor = Date.now() - (remote.downSince ?? Date.now());
-  if (remote.everConnected && link.pc.signalingState === 'stable' && downFor < 9000) link.restartIce();
+  if (remote.everConnected && link.pc.signalingState === 'stable' && remote.tries++ === 0) link.restartIce();
   else if (link.initiator) rebuild(peerId);
   else rebuild(peerId).hello();
 }

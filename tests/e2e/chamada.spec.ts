@@ -51,7 +51,7 @@ test('convido pelo nome durante a chamada: chega na hora, junto com o pedido de 
 test('três pessoas se ouvem e se veem', async () => {
   const all = [ana, bia, caio];
   // As três ligam a câmera ao mesmo tempo.
-  await Promise.all(all.map((p) => p.page.getByRole('button', { name: 'Ligar câmera' }).click()));
+  await Promise.all(all.map((p) => p.page.getByRole('button', { name: 'Ligar câmera', exact: true }).click()));
   for (const p of all) {
     for (const other of all) if (other !== p) await p.plays(`[data-peer="${other.name}"]`);
     await p.hears(2);
@@ -106,13 +106,13 @@ test('duas telas ao mesmo tempo, cada um escolhe qual ver, e ninguém recebe a q
 
 test('atalho M, que não vale enquanto se digita', async () => {
   await bia.page.locator('body').press('m');
-  await expect(bia.page.getByRole('button', { name: 'Ligar microfone' })).toBeVisible();
+  await expect(bia.page.getByRole('button', { name: 'Ligar microfone', exact: true })).toBeVisible();
   await expect(ana.tile('Bia').locator('svg')).toHaveCount(1);
   await bia.page.getByRole('textbox', { name: 'Mensagem' }).fill('');
   await bia.page.getByRole('textbox', { name: 'Mensagem' }).press('m');
-  await expect(bia.page.getByRole('button', { name: 'Ligar microfone' })).toBeVisible();
+  await expect(bia.page.getByRole('button', { name: 'Ligar microfone', exact: true })).toBeVisible();
   await bia.page.getByRole('textbox', { name: 'Mensagem' }).fill('');
-  await bia.page.getByRole('button', { name: 'Ligar microfone' }).click();
+  await bia.page.getByRole('button', { name: 'Ligar microfone', exact: true }).click();
   await expect(bia.page.getByRole('button', { name: 'Desligar microfone' })).toBeVisible();
 });
 
