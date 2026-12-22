@@ -30,7 +30,7 @@ Para desligar, feche a janela ou aperte `Ctrl+C`.
 
 ## Usar
 
-- **Criar um servidor:** botão `+` na barra da esquerda. Ele já vem com um canal de texto e um de voz. Mande o convite `SV-…` para os amigos; o link também serve para quem ainda não tem conta.
+- **Criar um servidor:** botão `+` na barra da esquerda. Escolha um modelo (amigos, jogos, estudo ou vazio) e ele já vem com os canais prontos. Mande o convite `SV-…` para os amigos; o link também serve para quem ainda não tem conta.
 - **Cargos e permissões:** clique no nome do servidor, depois em Configurações do servidor. Só o dono mexe em cargos.
 - **Conversa direta e ligação:** clique em um amigo na tela inicial.
 - **Chamada rápida:** Criar chamada, na tela inicial, gera um código `GL-…` que funciona sem servidor nenhum.
