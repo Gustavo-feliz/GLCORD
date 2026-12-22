@@ -110,8 +110,9 @@ export const callRoutes: Routes = (app, ctx) => {
   const { db, hub, limiter } = ctx;
 
   const inviteFriend = (call: RoomRow, from: PublicUser, userId: string) => {
-    if (relation(db, from.id, userId) !== 'friends') throw new HttpError(403, 'Vocês ainda não são amigos. Convide pelo nome.');
-    const row = db.get<UserRow>('SELECT id, name, avatar, color, status_text FROM users WHERE id = ?', userId)!;
+    if (call.kind !== 'dm' && relation(db, from.id, userId) !== 'friends') throw new HttpError(403, 'Vocês ainda não são amigos. Convide pelo nome.');
+    const row = db.get<UserRow>('SELECT id, name, avatar, color, status_text FROM users WHERE id = ?', userId);
+    if (!row) throw new HttpError(404, 'Essa pessoa não existe mais.');
     invite(ctx, call, from, toUser(row));
   };
 

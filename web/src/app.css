@@ -13,6 +13,8 @@
   --color-s2: #242321;
   --color-linha: #32302f;
   --color-borda: #484644;
+  /* Texto sobre o destaque: sempre escuro, em qualquer tema. */
+  --color-sobre: #121110;
   /* papel + tinta, em 72 e 56% */
   --color-suave: #b4b1ad;
   --color-fraco: #908e8a;
@@ -26,10 +28,9 @@
 }
 
 :root {
-  color-scheme: dark;
-  --tinta: #121110;
-  --papel: #f3f0ea;
-  --coral: #fa5442;
+  --tinta: var(--color-tinta);
+  --papel: var(--color-papel);
+  --coral: var(--color-coral);
   /* Altura visível de verdade: encolhe quando o teclado do celular abre. */
   --tela: 100dvh;
   --topo: 0px;
@@ -37,14 +38,14 @@
 
 @layer base {
   html, body, #root { height: 100%; }
-  body { @apply bg-tinta text-papel font-sans antialiased; font-size: 16px; line-height: 1.45; overscroll-behavior: none; }
+  body { @apply bg-tinta text-papel font-sans antialiased; font-size: 1rem; line-height: 1.45; overscroll-behavior: none; }
   button, summary, select, label[for], [role='button'] { cursor: pointer; }
   button:disabled { cursor: default; }
   button, input, select, textarea { touch-action: manipulation; }
   :focus-visible { outline: 2px solid var(--papel); outline-offset: 2px; }
   ::selection { background: var(--papel); color: var(--tinta); }
-  dialog::backdrop { background: rgb(18 17 16 / 0.82); }
-  * { scrollbar-width: thin; scrollbar-color: #484644 transparent; }
+  dialog::backdrop { background: color-mix(in srgb, var(--color-tinta) 78%, transparent); }
+  * { scrollbar-width: thin; scrollbar-color: var(--color-borda) transparent; }
 }
 
 @layer components {
@@ -54,7 +55,7 @@
   .btn:hover:not(:disabled) { @apply border-papel bg-s2; }
   .btn:active:not(:disabled) { @apply bg-linha; }
   .btn:disabled { @apply text-fraco; }
-  .btn-main { @apply border-coral bg-coral text-tinta; }
+  .btn-main { @apply border-coral bg-coral text-sobre; }
   .btn-main:hover:not(:disabled) { @apply border-papel bg-papel text-tinta; }
   .btn-main:active:not(:disabled) { @apply bg-suave; }
   .btn-main:disabled { @apply border-linha bg-s2 text-fraco; }
@@ -66,6 +67,11 @@
   }
   .field::placeholder { @apply text-fraco; }
   .field:focus { @apply border-papel outline-none; }
+  .field-big { @apply min-h-13 text-lg; }
+  .switch { @apply relative h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-sm border border-borda bg-s2 transition-colors; }
+  .switch::after { content: ''; @apply absolute top-[3px] left-[3px] size-4 rounded-[3px] bg-fraco transition-transform; }
+  .switch:checked { @apply border-papel bg-papel; }
+  .switch:checked::after { @apply translate-x-5 bg-tinta; }
   .link { @apply underline decoration-borda underline-offset-4 transition-colors; }
   .link:hover { @apply decoration-papel; }
   .item { @apply flex min-h-11 w-full items-center gap-3 rounded-sm px-3 text-left text-sm transition-colors; }
@@ -79,11 +85,13 @@
 @keyframes pisca { 50% { opacity: 0; } }
 
 input[type='range'] { @apply h-11 w-full cursor-pointer appearance-none bg-transparent; }
-input[type='range']::-webkit-slider-runnable-track { height: 2px; background: #908e8a; }
-input[type='range']::-moz-range-track { height: 2px; background: #908e8a; }
+input[type='range']::-webkit-slider-runnable-track { height: 2px; background: var(--color-fraco); }
+input[type='range']::-moz-range-track { height: 2px; background: var(--color-fraco); }
 input[type='range']::-webkit-slider-thumb { appearance: none; width: 10px; height: 22px; margin-top: -10px; background: var(--papel); border-radius: 2px; }
 input[type='range']::-moz-range-thumb { width: 10px; height: 22px; background: var(--papel); border: 0; border-radius: 2px; }
 
-@media (prefers-reduced-motion: reduce) {
+@layer base { [data-underline] a { text-decoration: underline; } }
+/* Nas configurações ou no sistema. */
+[data-still] {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }

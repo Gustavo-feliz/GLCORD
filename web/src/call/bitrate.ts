@@ -13,11 +13,19 @@ const pick = (table: [upTo: number, value: number][], n: number) => table.find((
  * Em P2P cada pessoa a mais é uma cópia a mais saindo da internet de quem envia.
  * Os valores são o teto POR PESSOA; o navegador ainda reduz sozinho se a rede não der conta.
  */
-export function planSend(input: { others: number; viewers: number; someoneSharing: boolean; mode: ScreenMode | null }): SendPlan {
+export function planSend(input: { others: number; viewers: number; someoneSharing: boolean; mode: ScreenMode | null; quality?: 'economy' | 'auto' | 'high' }): SendPlan {
   const { others, viewers, someoneSharing, mode } = input;
   let cam = pick([[1, 1_500_000], [2, 900_000], [3, 600_000], [5, 350_000], [7, 220_000]], others);
   let height = pick([[1, 720], [3, 540], [5, 360], [7, 240]], others);
   let maxFramerate = others <= 3 ? 30 : 24;
+  if (input.quality === 'high') {
+    cam = Math.min(4_000_000, cam * 2.5);
+    height = Math.min(1080, height * 1.5);
+  } else if (input.quality === 'economy') {
+    cam = Math.min(cam, 200_000);
+    height = Math.min(height, 360);
+    maxFramerate = 15;
+  }
   if (someoneSharing) {
     // Com tela no ar a câmera vira miniatura: não precisa de mais do que isso.
     cam = Math.min(cam, others <= 2 ? 300_000 : 150_000);

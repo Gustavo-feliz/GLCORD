@@ -2,7 +2,8 @@ import { CHUNK_BYTES } from '../../../shared/constants.ts';
 import type { ChatMessage, UploadStatus } from '../../../shared/types.ts';
 import { call } from '../call/engine.ts';
 import { api, ApiError, errorText } from '../lib/api.ts';
-import { app, socket, toast } from '../lib/app.ts';
+import { app, beforeSignOut, socket, toast } from '../lib/app.ts';
+import { isViewing, setViewedRoom } from '../lib/notify.ts';
 import { createStore } from '../lib/store.ts';
 
 export interface Outgoing {
@@ -16,68 +17,88 @@ export interface Outgoing {
   error?: string;
 }
 
-interface ChatState {
-  callId: string | null;
+export interface Room {
   messages: ChatMessage[];
   more: boolean;
   loading: boolean;
   error: string | null;
-  outgoing: Outgoing[];
-  open: boolean;
-  unread: number;
+  loaded: boolean;
 }
 
-const empty = { callId: null, messages: [], more: false, loading: false, error: null, outgoing: [], open: false, unread: 0 };
-export const chat = createStore<ChatState>(empty);
+interface ChatState {
+  rooms: Record<string, Room>;
+  outgoing: Outgoing[];
+  /** Painel do chat ao lado da chamada. */
+  open: boolean;
+  replyTo: ChatMessage | null;
+  editing: number | null;
+}
+
+const emptyRoom: Room = { messages: [], more: false, loading: false, error: null, loaded: false };
+export const chat = createStore<ChatState>({ rooms: {}, outgoing: [], open: false, replyTo: null, editing: null });
+export const roomOf = (id: string, state = chat.get()) => state.rooms[id] ?? emptyRoom;
+const setRoom = (id: string, change: Partial<Room> | ((room: Room) => Partial<Room>)) =>
+  chat.set((s) => {
+    const room = roomOf(id, s);
+    return { rooms: { ...s.rooms, [id]: { ...room, ...(typeof change === 'function' ? change(room) : change) } } };
+  });
 
 const merge = (a: ChatMessage[], b: ChatMessage[]) => [...new Map([...a, ...b].map((m) => [m.id, m])).values()].sort((x, y) => x.id - y.id);
 
-async function load(before?: number) {
-  const { callId, loading } = chat.get();
-  if (!callId || loading) return;
-  chat.set({ loading: true, error: null });
+async function load(id: string, before?: number) {
+  if (roomOf(id).loading) return;
+  setRoom(id, { loading: true, error: null });
   try {
-    const page = await api<{ messages: ChatMessage[]; more: boolean }>('GET', `/api/calls/${callId}/messages${before ? `?before=${before}` : ''}`);
-    if (chat.get().callId !== callId) return;
-    chat.set((s) => {
-      const gap = !before && s.messages.length > 0 && page.messages.length > 0 && page.messages[0]!.id > s.messages.at(-1)!.id && page.more;
+    const page = await api<{ messages: ChatMessage[]; more: boolean }>('GET', `/api/calls/${id}/messages${before ? `?before=${before}` : ''}`);
+    setRoom(id, (r) => {
       // Ficou fora tempo demais e há um buraco no meio: recomeça da página mais nova.
-      const messages = gap ? page.messages : merge(s.messages, page.messages);
-      return { messages, more: before || gap || s.messages.length === 0 ? page.more : s.more };
+      const gap = !before && r.messages.length > 0 && page.messages.length > 0 && page.messages[0]!.id > r.messages.at(-1)!.id && page.more;
+      return { messages: gap ? page.messages : merge(r.messages, page.messages), more: before || gap || r.messages.length === 0 ? page.more : r.more, loaded: true };
     });
   } catch (error) {
-    if (chat.get().callId === callId) chat.set({ error: errorText(error) });
+    setRoom(id, { error: errorText(error) });
   } finally {
-    if (chat.get().callId === callId) chat.set({ loading: false });
+    setRoom(id, { loading: false });
   }
 }
 
-// O chat acompanha a chamada em que a pessoa está.
-call.subscribe(() => {
-  const { phase, call: details } = call.get();
-  const callId = phase === 'in' ? details!.id : phase === 'idle' ? null : chat.get().callId;
-  if (callId === chat.get().callId) return;
-  for (const item of chat.get().outgoing) cancel(item.clientId);
-  chat.set({ ...empty, callId, open: chat.get().open });
-  if (callId) void load();
+/** Salas abertas na tela agora. Só elas recebem mensagem por mensagem. */
+const opened = new Map<string, number>();
+const subscribe = (id: string) => socket.emit('call:subscribe', { callId: id }, (reply) => {
+  if (reply.ok) void load(id);
+  else setRoom(id, { error: reply.error });
 });
+
+export function openRoom(id: string): () => void {
+  opened.set(id, (opened.get(id) ?? 0) + 1);
+  if (opened.get(id) === 1 && socket.connected) subscribe(id);
+  setViewedRoom(id);
+  return () => {
+    const left = opened.get(id)! - 1;
+    if (left > 0) return void opened.set(id, left);
+    opened.delete(id);
+    setViewedRoom([...opened.keys()].at(-1) ?? null);
+    if (call.get().call?.id !== id) socket.emit('call:unsubscribe', { callId: id });
+  };
+}
+
+/** Marca como lido o que está na frente da pessoa. */
+export function readRoom(id: string) {
+  const last = roomOf(id).messages.at(-1)?.id;
+  if (last && app.get().unread[id] && isViewing(id)) socket.emit('read', { callId: id, id: last });
+}
 
 socket.on('chat:new', (message) => {
-  if (message.callId !== chat.get().callId) return;
   const mine = message.author.id === app.get().me?.id;
-  chat.set((s) => ({
-    messages: merge(s.messages, [message]),
-    outgoing: mine ? s.outgoing.filter((o) => o.clientId !== message.clientId) : s.outgoing,
-    unread: mine || s.open ? s.unread : s.unread + 1,
-  }));
+  if (chat.get().rooms[message.callId]) setRoom(message.callId, (r) => ({ messages: merge(r.messages, [message]) }));
+  if (mine) chat.set((s) => ({ outgoing: s.outgoing.filter((o) => o.clientId !== message.clientId) }));
 });
-socket.on('chat:update', (message) => {
-  if (message.callId === chat.get().callId) applyUpdate(message);
-});
+socket.on('chat:update', applyUpdate);
 
 function applyUpdate(message: ChatMessage) {
-  chat.set((s) => ({
-    messages: s.messages.map((m) => {
+  if (!chat.get().rooms[message.callId]) return;
+  setRoom(message.callId, (r) => ({
+    messages: r.messages.map((m) => {
       if (m.id === message.id) return message;
       return m.replyTo?.id === message.id && message.deleted ? { ...m, replyTo: { ...m.replyTo, excerpt: 'mensagem apagada' } } : m;
     }),
@@ -85,8 +106,13 @@ function applyUpdate(message: ChatMessage) {
 }
 
 socket.on('sync', () => {
-  if (chat.get().callId) void load();
+  for (const id of opened.keys()) subscribe(id);
   for (const o of chat.get().outgoing) if (o.status === 'offline') void run(o.clientId);
+});
+beforeSignOut(() => {
+  for (const item of chat.get().outgoing) cancel(item.clientId);
+  opened.clear();
+  chat.set({ rooms: {}, outgoing: [], open: false, replyTo: null, editing: null });
 });
 
 // ── Envio ───────────────────────────────────────────────────────────────────
@@ -104,11 +130,9 @@ export const sizeText = (bytes: number) => {
   return mb < 1024 ? `${mb.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB` : `${(mb / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} GB`;
 };
 
-function add(item: Pick<Outgoing, 'text' | 'replyTo' | 'file'>) {
-  const { callId } = chat.get();
-  if (!callId) return;
+function add(item: Pick<Outgoing, 'callId' | 'text' | 'replyTo' | 'file'>) {
   const clientId = crypto.randomUUID();
-  chat.set((s) => ({ outgoing: [...s.outgoing, { ...item, clientId, callId, sent: 0, status: 'queued' }] }));
+  chat.set((s) => ({ outgoing: [...s.outgoing, { ...item, clientId, sent: 0, status: 'queued' }] }));
   if (item.file) pump();
   else void run(clientId);
 }
@@ -132,10 +156,8 @@ async function run(clientId: string) {
       clientId, text: item.text, replyTo: item.replyTo, fileId: fileId || undefined,
     }));
     if (!message) return;
-    chat.set((s) => ({
-      messages: s.callId === item.callId ? merge(s.messages, [message]) : s.messages,
-      outgoing: s.outgoing.filter((o) => o.clientId !== clientId),
-    }));
+    if (chat.get().rooms[item.callId]) setRoom(item.callId, (r) => ({ messages: merge(r.messages, [message]) }));
+    chat.set((s) => ({ outgoing: s.outgoing.filter((o) => o.clientId !== clientId) }));
   } catch (error) {
     if (!job.cancelled) patch(clientId, { status: 'failed', error: errorText(error) });
   } finally {
@@ -232,22 +254,24 @@ export function cancel(clientId: string) {
 }
 
 export const chatActions = {
-  sendText: (text: string, replyTo?: number) => add({ text, replyTo }),
-  sendFiles(files: Iterable<File>, replyTo?: number) {
+  sendText: (callId: string, text: string, replyTo?: number) => add({ callId, text, replyTo }),
+  sendFiles(callId: string, files: Iterable<File>, replyTo?: number) {
     const limit = app.get().config.maxUploadMb;
     for (const file of files) {
       if (file.size > limit * 1024 * 1024) toast(`Esse arquivo passa de ${limit} MB.`);
       else if (file.size === 0) toast(`"${file.name}" está vazio ou é uma pasta.`);
-      else add({ text: '', file, replyTo });
+      else add({ callId, text: '', file, replyTo });
     }
   },
   retry: (clientId: string) => void run(clientId),
-  loadOlder: () => void load(chat.get().messages[0]?.id),
-  reload: () => void load(),
-  setOpen: (open: boolean) => chat.set({ open, ...(open ? { unread: 0 } : {}) }),
+  loadOlder: (callId: string) => void load(callId, roomOf(callId).messages[0]?.id),
+  reload: (callId: string) => void load(callId),
+  setOpen: (open: boolean) => chat.set({ open }),
   async react(message: ChatMessage, emoji: string) {
     const mine = message.reactions.find((r) => r.emoji === emoji)?.users.includes(app.get().me!.id) ?? false;
     applyUpdate(await api<ChatMessage>('PUT', `/api/messages/${message.id}/reactions`, { emoji, on: !mine }));
   },
+  edit: async (id: number, text: string) => applyUpdate(await api<ChatMessage>('PATCH', `/api/messages/${id}`, { text })),
+  pin: async (message: ChatMessage, on: boolean) => applyUpdate(await api<ChatMessage>('PUT', `/api/messages/${message.id}/pin`, { on })),
   remove: (message: ChatMessage) => api('DELETE', `/api/messages/${message.id}`),
 };

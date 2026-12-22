@@ -51,8 +51,8 @@ test('texto na hora, sem virar HTML, com link clicável', async () => {
 test('responder, reagir e apagar', async () => {
   await bia.page.getByRole('article').last().hover();
   await bia.page.getByRole('button', { name: /Opções da mensagem de Ana/ }).last().click();
-  await bia.page.getByRole('button', { name: 'Reagir com 🔥' }).click();
-  await expect(ana.page.getByRole('button', { name: '🔥, 1' })).toBeVisible();
+  await bia.page.getByRole('button', { name: 'Reagir com 👍' }).click();
+  await expect(ana.page.getByRole('button', { name: '👍, 1' })).toBeVisible();
   await bia.page.getByRole('button', { name: /Opções da mensagem de Ana/ }).last().click();
   await expect(bia.page.getByRole('button', { name: 'Apagar' })).toHaveCount(0);
   await bia.page.getByRole('button', { name: 'Responder' }).click();
@@ -117,9 +117,9 @@ test('imagem por Ctrl+V e arrastando, abre ampliada', async () => {
     d.items.add(new File(['<script>alert(1)</script>'], 'pagina.html', { type: 'text/html' }));
     return d;
   });
-  await ana.page.locator('main').dispatchEvent('dragenter', { dataTransfer: data });
+  await ana.page.locator('aside').first().dispatchEvent('dragenter', { dataTransfer: data });
   await expect(ana.page.getByText('Solte para mandar no chat')).toBeVisible();
-  await ana.page.locator('main').dispatchEvent('drop', { dataTransfer: data });
+  await ana.page.locator('aside').first().dispatchEvent('drop', { dataTransfer: data });
   await expect(bia.page.getByText('pagina.html')).toBeVisible();
   await expect(bia.page.getByText('Este navegador não abre esse formato. Baixe para ver.')).toBeVisible();
   await bia.page.getByRole('button', { name: /^Ampliar/ }).first().click();

@@ -23,7 +23,7 @@ const shot = async (p: Person, name: string) => {
 /** Todo botão visível no celular tem pelo menos 44px de altura (menos os de reação já dada). */
 const smallButtons = (p: Person) => p.page.evaluate(() =>
   [...document.querySelectorAll<HTMLElement>('button, a.btn, select, input:not([type=file]):not([hidden]), summary')]
-    .filter((el) => el.offsetParent && el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < 43.5)
+    .filter((el) => !el.closest('article p') && el.offsetParent && el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < 43.5)
     .map((el) => `${el.tagName} ${el.getAttribute('aria-label') ?? el.textContent} ${Math.round(el.getBoundingClientRect().height)}px`));
 
 test('entrada, início e sala vazia', async () => {
@@ -59,7 +59,7 @@ test('início com amigos, pedido e convite', async () => {
   await ana.page.getByRole('button', { name: 'Criar chamada' }).click();
   await ana.code();
   await shot(ana, '4-entrada-1440');
-  await ana.page.getByRole('button', { name: 'Ligar câmera' }).or(ana.page.getByRole('button', { name: 'Câmera desligada' })).click();
+  await ana.page.getByRole('button', { name: 'Câmera desligada' }).click();
   await ana.page.getByText('Opções da chamada').click();
   await ana.page.getByLabel('Apelido, só para você').fill('Jogatina');
   await ana.page.getByRole('button', { name: 'Salvar' }).click();

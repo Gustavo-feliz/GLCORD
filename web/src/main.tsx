@@ -1,3 +1,4 @@
+import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import './app.css';
@@ -15,5 +16,21 @@ if (viewport) {
   fit();
 }
 
+/** Se uma tela quebrar, a pessoa vê o que houve e um botão, em vez de uma página vazia. */
+class Guard extends Component<{ children: ReactNode }, { error: Error | null }> {
+  override state = { error: null as Error | null };
+  static getDerivedStateFromError = (error: Error) => ({ error });
+  override render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <main className="mx-auto grid min-h-(--tela) max-w-lg content-center gap-4 p-6">
+        <h1 className="text-2xl font-extrabold">Esta tela quebrou.</h1>
+        <p className="font-mono text-sm text-suave">{this.state.error.message}</p>
+        <button type="button" className="btn btn-main justify-self-start" onClick={() => location.reload()}>Recarregar</button>
+      </main>
+    );
+  }
+}
+
 void start();
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(<Guard><App /></Guard>);

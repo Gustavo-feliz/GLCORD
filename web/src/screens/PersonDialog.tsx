@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { call, canSetVolume, engine, isMe } from '../call/engine.ts';
 import { api } from '../lib/api.ts';
-import { app, confirmAction } from '../lib/app.ts';
+import { app, confirmAction, openPanel } from '../lib/app.ts';
 import { useStore } from '../lib/store.ts';
 import { DevicePicker } from '../ui/DevicePicker.tsx';
 import { ActionButton, Dialog } from '../ui/parts.tsx';
@@ -26,6 +26,7 @@ export function PersonDialog({ peerId, onClose }: { peerId: string; onClose: () 
         <Volume id={user.id} label="Volume da voz" />
         {peer.screen && <Volume id={`${user.id}:tela`} label="Volume da tela" />}
         <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn" onClick={() => (onClose(), openPanel({ name: 'profile', userId: user.id }))}>Ver perfil</button>
           {has(friends) ? null
             : has(outgoing) ? <button type="button" className="btn" disabled>Pedido enviado</button>
             : <ActionButton className="btn" run={add}>{has(incoming) ? 'Aceitar amizade' : 'Adicionar amigo'}</ActionButton>}

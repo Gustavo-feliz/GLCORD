@@ -1,25 +1,31 @@
-import { lazy, Suspense, useEffect } from 'react';
-import { normalizeCode } from '../../shared/constants.ts';
+import { lazy, Suspense, useEffect, type ReactNode } from 'react';
+import { normalizeCode, normalizeServerCode } from '../../shared/constants.ts';
 import { call } from './call/engine.ts';
 import './chat/store.ts';
 import { app, start } from './lib/app.ts';
-import { navigate, usePath } from './lib/router.ts';
+import './lib/keys.ts';
+import { navigate, parseRoute, usePath, type Route } from './lib/router.ts';
 import { useStore } from './lib/store.ts';
+import { CallRoom } from './screens/CallRoom.tsx';
 import { Enter } from './screens/Enter.tsx';
 import { Home } from './screens/Home.tsx';
 import { Lobby } from './screens/Lobby.tsx';
+import { DmView, InvitePage, ServerView } from './screens/Rooms.tsx';
+import { Shell } from './shell/Shell.tsx';
 import { InviteCards } from './ui/InviteCards.tsx';
 import { Logo } from './ui/Logo.tsx';
 import { ConfirmDialog, Terminal, Toasts } from './ui/parts.tsx';
+import { ProfileDialog } from './ui/Profile.tsx';
+import { QuickSwitch } from './ui/QuickSwitch.tsx';
 
-const CallRoom = lazy(() => import('./screens/CallRoom.tsx'));
+const Settings = lazy(() => import('./settings/Settings.tsx').then((m) => ({ default: m.Settings })));
+const ServerSettings = lazy(() => import('./settings/Servers.tsx').then((m) => ({ default: m.ServerSettings })));
+const NewServer = lazy(() => import('./settings/Servers.tsx').then((m) => ({ default: m.NewServer })));
 
 export function App() {
-  const path = usePath();
+  const route = clean(parseRoute(usePath()));
   const status = useStore(app, (s) => s.status);
-  const inCode = useStore(call, (s) => (s.phase === 'in' ? s.call!.code : null));
-  const code = path.startsWith('/c/') ? normalizeCode(path) : null;
-  const unknown = path !== '/' && !code;
+  const unknown = route.page === 'unknown';
   useEffect(() => {
     if (unknown) navigate('/', true);
   }, [unknown]);
@@ -31,14 +37,44 @@ export function App() {
   if (status === 'offline') return <Notice action={start}>o servidor não respondeu. Ele está ligado?</Notice>;
   return (
     <>
-      {status === 'out' ? <Enter code={code} />
-        : !code ? <Home />
-        : code === inCode ? <Suspense fallback={<Notice>abrindo a chamada</Notice>}><CallRoom /></Suspense>
-        : <Lobby key={code} code={code} />}
-      {status === 'in' && <InviteCards />}
+      {status === 'out' ? <Enter code={route.page === 'call' || route.page === 'invite' ? route.code : null} />
+        : <Shell route={route}><Content route={route} /></Shell>}
+      {status === 'in' && <><InviteCards /><Panels /></>}
       <Toasts />
       <ConfirmDialog />
     </>
+  );
+}
+
+/** Códigos digitados errado no endereço levam ao início. */
+function clean(route: Route): Route {
+  if (route.page !== 'call' && route.page !== 'invite') return route;
+  const code = route.page === 'call' ? normalizeCode(route.code) : normalizeServerCode(route.code);
+  return code ? { ...route, code } : { page: 'unknown' };
+}
+
+function Content({ route }: { route: Route }): ReactNode {
+  const inCode = useStore(call, (s) => (s.phase === 'in' && s.call!.kind === 'call' ? s.call!.code : null));
+  switch (route.page) {
+    case 'call': return route.code === inCode ? <CallRoom /> : <Lobby key={route.code} code={route.code} />;
+    case 'dm': return <DmView key={route.id} id={route.id} />;
+    case 'server': return <ServerView key={route.id} id={route.id} channel={route.channel} />;
+    case 'invite': return <InvitePage key={route.code} code={route.code} />;
+    default: return <Home />;
+  }
+}
+
+function Panels() {
+  const panel = useStore(app, (s) => s.panel);
+  if (!panel) return null;
+  return (
+    <Suspense>
+      {panel.name === 'settings' ? <Settings page={panel.page} />
+        : panel.name === 'server' ? <ServerSettings key={panel.page} id={panel.id} page={panel.page} />
+        : panel.name === 'new-server' ? <NewServer />
+        : panel.name === 'search' ? <QuickSwitch />
+        : <ProfileDialog key={panel.userId} userId={panel.userId} />}
+    </Suspense>
   );
 }
 
@@ -51,4 +87,3 @@ function Notice({ children, action }: { children: string; action?: () => void })
     </main>
   );
 }
-

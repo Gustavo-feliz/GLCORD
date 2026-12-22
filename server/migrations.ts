@@ -100,6 +100,8 @@ export const migrations: string[] = [
   `,
   `
   ALTER TABLE users ADD COLUMN color TEXT NOT NULL DEFAULT '#fa5442';
+  UPDATE users SET color = CASE abs(random()) % 6
+    WHEN 0 THEN '#fa5442' WHEN 1 THEN '#e8c547' WHEN 2 THEN '#8fbf5a' WHEN 3 THEN '#5aa9d6' WHEN 4 THEN '#8a8ff0' ELSE '#ef7fa6' END;
   ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'online';
   ALTER TABLE users ADD COLUMN status_text TEXT NOT NULL DEFAULT '';
   ALTER TABLE users ADD COLUMN bio TEXT NOT NULL DEFAULT '';

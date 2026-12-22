@@ -1,34 +1,23 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { normalizeCode } from '../../../shared/constants.ts';
-import type { CallDetails, CallSummary, Friend, Presence, PublicUser } from '../../../shared/types.ts';
-import { call } from '../call/engine.ts';
+import { normalizeCode, normalizeServerCode } from '../../../shared/constants.ts';
+import type { CallDetails, CallSummary, Friend, PublicUser } from '../../../shared/types.ts';
 import { api, errorText } from '../lib/api.ts';
-import { app, confirmAction, signedOut, toast } from '../lib/app.ts';
+import { app, confirmAction, openDm, openPanel, toast } from '../lib/app.ts';
+import { ringPerson } from '../lib/rooms.ts';
 import { callPath, navigate } from '../lib/router.ts';
 import { useStore } from '../lib/store.ts';
-import { Close, More, Pencil, Phone } from '../ui/icons.tsx';
-import { Logo } from '../ui/Logo.tsx';
-import { ActionButton, Avatar, Menu, NameForm, Terminal } from '../ui/parts.tsx';
+import { Chat, Close, More, Pencil, Phone } from '../ui/icons.tsx';
+import { ActionButton, Avatar, Menu, NameForm, presenceText, Terminal } from '../ui/parts.tsx';
+import { PinWall, type PinWallHandle } from '../ui/PinWall.tsx';
 
 export function Home() {
-  const active = useStore(call, (s) => (s.phase === 'in' ? s.call : null));
-  const inside = useStore(call, (s) => s.peers.length);
   return (
-    <div className="mx-auto flex min-h-(--tela) max-w-6xl flex-col px-5 sm:px-10">
-      <header className="flex h-20 items-center justify-between"><Logo /><Account /></header>
-      {active && (
-        <button type="button" onClick={() => navigate(callPath(active.code))} className="mb-6 flex min-h-14 w-full items-center justify-between gap-4 rounded-md border border-papel px-4 text-left transition-colors hover:bg-s2">
-          <span className="min-w-0 truncate"><b>Voltar para a chamada</b> <span className="ml-2 font-mono text-sm text-suave">{active.nickname ?? active.code}</span></span>
-          <span className="shrink-0 font-mono text-sm text-suave">{people(inside)}</span>
-        </button>
-      )}
-      <main className="grid flex-1 content-start gap-y-14 pt-4 pb-16 lg:content-stretch lg:grid-cols-[minmax(0,1.6fr)_minmax(320px,1fr)] lg:pt-12">
-        <div className="lg:border-r lg:border-linha lg:pr-14">
-          <CodeEntry />
-          <Recents />
-        </div>
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto grid max-w-6xl gap-y-10 px-4 py-4 sm:px-8 sm:py-8 xl:grid-cols-[minmax(0,1.5fr)_minmax(320px,1fr)] xl:gap-x-12">
+        <CodeEntry />
+        <Recents />
         <Friends />
-      </main>
+      </div>
     </div>
   );
 }
@@ -48,34 +37,38 @@ function formatTyping(raw: string): string {
 function CodeEntry() {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
+  const wall = useRef<PinWallHandle>(null);
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    const server = normalizeServerCode(code);
     const whole = normalizeCode(code);
-    if (whole) navigate(callPath(whole));
-    else setError('Esse código não está completo. Ele é assim: GL-7K4M-Q2.');
+    if (server) navigate(`/convite/${server}`);
+    else if (whole) navigate(callPath(whole));
+    else {
+      setError('Esse código não está completo. Ele é assim: GL-7K4M-Q2.');
+      wall.current?.tap(2);
+    }
   };
   return (
-    <section>
-      <form onSubmit={submit}>
-        <label htmlFor="code" className="text-xl font-bold">Entrar com código</label>
-        <div className="mt-4 flex flex-col gap-4 border-b-2 border-borda pb-4 transition-colors focus-within:border-papel sm:flex-row sm:items-center">
-          <input
-            id="code" value={code} placeholder="GL-7K4M-Q2" autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} enterKeyHint="go"
-            className="w-full min-w-0 bg-transparent font-mono text-[clamp(2.4rem,11.5vw,4rem)] leading-tight font-medium tracking-[-0.03em] outline-none placeholder:text-borda"
-            onChange={(e) => {
-              const erasing = e.target.value.length < code.length;
-              setCode(erasing ? e.target.value : formatTyping(e.target.value));
-              setError('');
-            }}
-          />
-          <button className="btn btn-main min-h-14 px-8 text-lg">Entrar</button>
-        </div>
-        <p role="alert" className="mt-3 text-sm empty:hidden">{error}</p>
+    <section className="overflow-hidden rounded-lg border border-linha xl:col-span-2">
+      <PinWall ref={wall} text={code.replace(/-$/, '')} mono pin={7} className="h-36 w-full sm:h-56" />
+      <form onSubmit={submit} className="grid gap-x-3 gap-y-3 border-t border-linha p-4 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:p-5">
+        <label htmlFor="code" className="text-lg font-extrabold sm:col-span-3">Entrar com código</label>
+        <input
+          id="code" value={code} placeholder="GL-7K4M-Q2" autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} enterKeyHint="go"
+          className="field min-h-14 font-mono text-2xl font-medium tracking-[-0.02em]"
+          onChange={(e) => {
+            const { value } = e.target;
+            const erasing = value.length < code.length;
+            setCode(erasing ? value.toUpperCase() : /^\s*s/i.test(value) || value.includes('/convite/') ? (normalizeServerCode(value) ?? value.toUpperCase()) : formatTyping(value));
+            setError('');
+            wall.current?.tap(0.6);
+          }}
+        />
+        <button className="btn btn-main min-h-14 px-8 text-lg">Entrar</button>
+        <ActionButton className="btn min-h-14 px-6" run={async () => navigate(callPath((await api<CallDetails>('POST', '/api/calls', {})).code))}>Criar chamada</ActionButton>
+        <p role="alert" className="text-sm empty:hidden sm:col-span-3">{error}</p>
       </form>
-      <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <ActionButton className="btn w-full sm:w-auto" run={async () => navigate(callPath((await api<CallDetails>('POST', '/api/calls', {})).code))}>Criar chamada</ActionButton>
-        <span className="text-sm text-suave">Gera um código novo para mandar aos amigos.</span>
-      </div>
     </section>
   );
 }
@@ -89,8 +82,8 @@ function Recents() {
   const synced = useStore(app, (s) => s.synced);
   if (!synced) return null;
   return (
-    <section className="mt-14">
-      <h2 className="text-xl font-bold">Chamadas recentes</h2>
+    <section className="min-w-0">
+      <h2 className="text-lg font-extrabold">Chamadas recentes</h2>
       {recents.length === 0
         ? <Terminal>nenhuma chamada ainda</Terminal>
         : <ul className="mt-3 border-t border-linha">{recents.map((r) => <Recent key={r.id} item={r} />)}</ul>}
@@ -127,15 +120,7 @@ function Recent({ item }: { item: CallSummary }) {
   );
 }
 
-const presenceText: Record<Presence, string> = { online: 'online', 'in-call': 'em chamada', offline: 'offline' };
-const order: Record<Presence, number> = { 'in-call': 0, online: 1, offline: 2 };
-
-export function PresenceMark({ presence }: { presence: Presence }) {
-  if (presence === 'in-call') {
-    return <span className="flex h-2.5 shrink-0 items-end gap-[2px]" aria-hidden="true"><i className="h-1.5 w-[2px] bg-papel" /><i className="h-2.5 w-[2px] bg-papel" /><i className="h-1 w-[2px] bg-papel" /></span>;
-  }
-  return <span className={`size-2 shrink-0 rounded-[2px] ${presence === 'online' ? 'bg-papel' : 'border border-fraco'}`} aria-hidden="true" />;
-}
+const order = { online: 0, away: 1, dnd: 2, offline: 3 };
 
 export const addFriend = async (name: string) => {
   const { user, relation } = await api<{ user: PublicUser; relation: string }>('POST', '/api/friends', { name });
@@ -143,62 +128,65 @@ export const addFriend = async (name: string) => {
 };
 
 function Friends() {
-  const { friends, incoming, outgoing, blocked } = useStore(app, (s) => s.friends);
+  const { friends, incoming, outgoing } = useStore(app, (s) => s.friends);
   const synced = useStore(app, (s) => s.synced);
-  const sorted = [...friends].sort((a, b) => order[a.presence] - order[b.presence]);
-  const nobody = !friends.some((f) => f.presence !== 'offline');
+  const [only, setOnly] = useState<'on' | 'all'>('all');
+  const online = friends.filter((f) => f.presence !== 'offline');
+  const sorted = [...(only === 'on' ? online : friends)].sort((a, b) => order[a.presence] - order[b.presence]);
   return (
-    <section className="lg:pl-14">
-      <h2 className="mb-4 text-xl font-bold">Amigos</h2>
+    <section className="min-w-0">
+      <div className="mb-4 flex items-center justify-between gap-4">
+        <h2 className="text-lg font-extrabold">Amigos</h2>
+        {friends.length > 0 && (
+          <div className="flex gap-1 text-sm">
+            {([['on', `Online ${online.length}`], ['all', `Todos ${friends.length}`]] as const).map(([id, text]) => <button key={id} type="button" aria-pressed={only === id} onClick={() => setOnly(id)} className={`min-h-11 rounded-md px-3 font-semibold transition-colors md:min-h-9 ${only === id ? 'bg-s2' : 'text-suave hover:text-papel'}`}>{text}</button>)}
+          </div>
+        )}
+      </div>
       <NameForm label="Adicionar por nome" button="Adicionar" submit={addFriend} />
-      <div className="mt-6">
+      <div className="mt-5">
         {incoming.map((u) => (
-          <div key={u.id} className="mb-2 rounded-md border border-coral p-3">
-            <p className="flex min-w-0 items-center gap-3"><Avatar user={u} className="size-9 text-xs" /><span className="min-w-0"><b className="break-words">{u.name}</b> quer ser seu amigo</span></p>
+          <div key={u.id} className="mb-2 rounded-lg border border-coral p-3">
+            <p className="flex min-w-0 items-center gap-3"><Avatar user={u} /><span className="min-w-0"><b className="break-words">{u.name}</b> quer ser seu amigo</span></p>
             <div className="mt-3 flex gap-2">
               <ActionButton className="btn btn-main btn-sm flex-1" run={() => api('POST', '/api/friends', { userId: u.id })}>Aceitar</ActionButton>
               <ActionButton className="btn btn-sm flex-1" run={() => api('DELETE', `/api/friends/${u.id}`)}>Recusar</ActionButton>
             </div>
           </div>
         ))}
-        {synced && nobody && <Terminal>nenhum amigo online</Terminal>}
+        {synced && online.length === 0 && <Terminal>nenhum amigo online</Terminal>}
         <ul>{sorted.map((f) => <FriendRow key={f.id} friend={f} />)}</ul>
         {outgoing.map((u) => (
-          <div key={u.id} className="flex min-h-14 items-center gap-3 border-b border-linha">
-            <Avatar user={u} className="size-9 text-xs" />
-            <span className="min-w-0 flex-1 truncate text-suave">{u.name} <span className="block font-mono text-[13px] text-fraco">pedido enviado</span></span>
+          <div key={u.id} className="flex min-h-16 items-center gap-3 border-b border-linha">
+            <Avatar user={u} />
+            <span className="min-w-0 flex-1 truncate text-suave">{u.name}<span className="block text-sm text-fraco">pedido enviado</span></span>
             <ActionButton run={() => api('DELETE', `/api/friends/${u.id}`)}>Cancelar</ActionButton>
           </div>
         ))}
-        {blocked.length > 0 && (
-          <details className="mt-6 text-sm">
-            <summary className="flex min-h-11 items-center text-suave"><span className="link">Bloqueados ({blocked.length})</span></summary>
-            {blocked.map((u) => (
-              <div key={u.id} className="flex min-h-12 items-center justify-between gap-3">
-                <span className="truncate">{u.name}</span>
-                <ActionButton run={() => api('DELETE', `/api/blocks/${u.id}`)}>Desbloquear</ActionButton>
-              </div>
-            ))}
-          </details>
-        )}
       </div>
     </section>
   );
 }
 
 function FriendRow({ friend }: { friend: Friend }) {
-  const ring = async () => navigate(callPath((await api<CallDetails>('POST', '/api/calls', { inviteUserId: friend.id })).code));
   return (
-    <li className="flex min-h-16 items-center gap-3 border-b border-linha">
-      <Avatar user={friend} />
-      <span className={`min-w-0 flex-1 ${friend.presence === 'offline' ? 'text-suave' : ''}`}>
-        <span className="block truncate font-semibold">{friend.name}</span>
-        <span className="flex items-center gap-2.5 pl-0.5 font-mono text-[13px] text-suave"><PresenceMark presence={friend.presence} />{presenceText[friend.presence]}</span>
-      </span>
-      <ActionButton aria-label={`Ligar para ${friend.name}`} run={ring}><Phone className="size-4" />Ligar</ActionButton>
-      <Menu label={`Mais opções de ${friend.name}`} trigger={<More />} triggerClass="btn-icon -mr-3">
+    <li className="flex min-h-16 items-center gap-1 border-b border-linha">
+      <button type="button" aria-label={`Conversar com ${friend.name}`} onClick={async () => {
+        try {
+          navigate(await openDm(friend.id));
+        } catch (error) {
+          toast(errorText(error));
+        }
+      }} className={`flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-md text-left ${friend.presence === 'offline' ? 'text-suave' : ''}`}>
+        <Avatar user={friend} presence={friend.presence} />
+        <span className="min-w-0"><span className="block truncate font-bold">{friend.name}</span><span className="block truncate text-sm text-suave">{friend.inCall ? 'em chamada' : friend.statusText || presenceText[friend.presence]}</span></span>
+        <Chat className="ml-auto size-[18px] text-fraco max-sm:hidden" />
+      </button>
+      <ActionButton className="btn-icon" aria-label={`Ligar para ${friend.name}`} title="Ligar" run={() => ringPerson(friend.id)}><Phone className="size-[18px]" /></ActionButton>
+      <Menu label={`Mais opções de ${friend.name}`} trigger={<More />} triggerClass="btn-icon -mr-2">
         {(close) => (
           <>
+            <button type="button" className="item" onClick={() => (close(), openPanel({ name: 'profile', userId: friend.id }))}>Ver perfil</button>
             <button type="button" className="item" onClick={async () => {
               close();
               if (await confirmAction(`${friend.name} sai da sua lista de amigos.`, 'Remover')) await api('DELETE', `/api/friends/${friend.id}`).catch((e: unknown) => toast(errorText(e)));
@@ -211,54 +199,5 @@ function FriendRow({ friend }: { friend: Friend }) {
         )}
       </Menu>
     </li>
-  );
-}
-
-async function squareImage(file: File): Promise<Blob> {
-  const image = await createImageBitmap(file).catch(() => null);
-  if (!image) throw new Error('O navegador não abriu essa imagem. Tente JPG ou PNG.');
-  const side = Math.min(image.width, image.height);
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 256;
-  canvas.getContext('2d')!.drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 256, 256);
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.88));
-  if (!blob) throw new Error('Não consegui preparar essa imagem.');
-  return blob;
-}
-
-function Account() {
-  const me = useStore(app, (s) => s.me);
-  const input = useRef<HTMLInputElement>(null);
-  if (!me) return null;
-  const upload = async (file: File | undefined) => {
-    if (!file) return;
-    try {
-      app.set({ me: (await api<{ user: PublicUser }>('PUT', '/api/me/avatar', await squareImage(file))).user });
-    } catch (error) {
-      toast(errorText(error));
-    }
-  };
-  return (
-    <>
-      <input ref={input} type="file" accept="image/*" hidden onChange={(e) => (void upload(e.target.files?.[0]), (e.target.value = ''))} />
-      <Menu label="Sua conta" triggerClass="flex min-h-11 items-center gap-3 rounded-md" trigger={<><span className="max-w-40 truncate font-semibold">{me.name}</span><Avatar user={me} /></>}>
-        {(close) => (
-          <>
-            <button type="button" className="item" onClick={() => (close(), input.current?.click())}>{me.avatar ? 'Trocar foto' : 'Colocar foto'}</button>
-            {me.avatar && <button type="button" className="item" onClick={async () => (close(), app.set({ me: (await api<{ user: PublicUser }>('DELETE', '/api/me/avatar')).user }))}>Tirar foto</button>}
-            <button type="button" className="item" onClick={async () => {
-              close();
-              try {
-                await api('POST', '/api/auth/logout');
-                signedOut();
-                navigate('/', true);
-              } catch (error) {
-                toast(errorText(error));
-              }
-            }}>Sair da conta</button>
-          </>
-        )}
-      </Menu>
-    </>
   );
 }

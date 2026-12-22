@@ -1,6 +1,6 @@
 # GLCORD
 
-Chamadas com voz, câmera, tela compartilhada e chat com vídeos, para você e seus amigos. Até 8 pessoas por chamada.
+Servidores com canais de texto e de voz, conversas diretas e chamadas com câmera e tela compartilhada, para você e seus amigos. Até 8 pessoas por chamada.
 
 Tudo fica no seu computador (ou no seu servidor). A voz, a câmera e a tela vão direto de um navegador para o outro; o servidor só apresenta uma pessoa à outra e guarda o chat.
 
@@ -20,6 +20,13 @@ npm start
 Para testar sozinho, abra uma segunda conta em uma janela anônima e entre com o código da primeira.
 
 Para desligar, feche a janela ou aperte `Ctrl+C`.
+
+### Atualizar de uma versão anterior
+
+1. Desligue o GLCORD.
+2. Copie a pasta `data` para outro lugar, por garantia.
+3. Extraia o zip novo por cima da pasta atual, aceitando substituir os arquivos. A pasta `data` não vem no zip, então contas, amigos, chamadas e mensagens continuam lá.
+4. Abra o `iniciar.bat`. O banco se atualiza sozinho na primeira vez. Depois disso, a versão antiga não abre mais esse banco: para voltar, use a cópia do passo 2.
 
 ## 2. Abrir para os amigos (Tailscale Funnel)
 
@@ -110,6 +117,8 @@ No Docker: `docker compose exec glcord node dist/server/reset-password.js "Nome 
 
 - Celular não compartilha a própria tela pelo navegador. O botão some e a pessoa assiste normalmente.
 - O som da tela depende do navegador e do sistema. No Chrome e no Edge do Windows, marque a opção de compartilhar o áudio na janela de escolha. Firefox e Safari não enviam.
+- "Apertar para falar" só funciona com o GLCORD na frente: o navegador não enxerga teclas quando outro programa está aberto.
+- Avisos no computador aparecem enquanto a aba do GLCORD estiver aberta, mesmo atrás de outra janela.
 - No iPhone a página não controla o volume: dá para silenciar uma pessoa, não para abaixar.
 - Quem compartilha envia uma cópia da tela para cada pessoa que assiste. Com muita gente, a internet de quem compartilha é o limite.
 
@@ -131,4 +140,6 @@ npm run test:e2e     # navegadores de verdade; rode npm run build antes. Usa o C
 | `shared/` | Tipos e constantes usados pelos dois lados |
 | `web/src/call/` | WebRTC: conexões, dispositivos e ajuste de banda |
 | `web/src/chat/` | Chat e envio de arquivos em partes |
+| `web/src/shell/` | Moldura: servidores, canais, conversas e rodapé |
+| `web/src/settings/` | Configurações da pessoa e do servidor |
 | `web/src/screens/`, `web/src/ui/` | Telas e componentes |

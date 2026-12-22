@@ -45,12 +45,13 @@ export class Person {
   readonly errors: string[] = [];
   constructor(readonly name: string, readonly base: string) {}
 
-  static async open(name: string, base: string, options: { browser?: Browser; phone?: boolean; path?: string; launch?: LaunchOptions } = {}) {
+  static async open(name: string, base: string, options: { browser?: Browser; phone?: boolean; path?: string; motion?: boolean; launch?: LaunchOptions } = {}) {
     const p = new Person(name, base);
     p.browser = options.browser ?? (await chromium.launch({ ...launchOptions, ...options.launch }));
     p.context = await p.browser.newContext({
       viewport: options.phone ? { width: 390, height: 844 } : { width: 1440, height: 900 },
       ...(options.phone ? { hasTouch: true, isMobile: true, deviceScaleFactor: 2, userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36' } : {}),
+      reducedMotion: options.motion ? 'no-preference' : 'reduce',
       permissions: ['microphone', 'camera', 'clipboard-read', 'clipboard-write'],
       extraHTTPHeaders: { 'x-forwarded-for': `203.0.113.${ip++}` },
     });
@@ -65,6 +66,7 @@ export class Person {
       };
     });
     p.page = await p.context.newPage();
+    p.page.setDefaultTimeout(20_000);
     p.page.on('pageerror', (e) => p.errors.push(String(e)));
     p.page.on('console', (m) => (m.type() === 'error' || m.type() === 'warning') && p.errors.push(m.text()));
     await p.page.goto(base + (options.path ?? '/'));

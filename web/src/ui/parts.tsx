@@ -1,20 +1,173 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { PublicUser } from '../../../shared/types.ts';
+import { COLORS } from '../../../shared/constants.ts';
+import type { Presence, PublicUser } from '../../../shared/types.ts';
 import { errorText } from '../lib/api.ts';
 import { app, dismissToast, toast } from '../lib/app.ts';
 import { useStore } from '../lib/store.ts';
 import { Check, Close, Copy } from './icons.tsx';
 
-const initials = (name: string) => {
+export const initials = (name: string) => {
   const words = name.split(/[\s._-]+/).filter(Boolean);
   return ((words[0]?.[0] ?? '') + (words.length > 1 ? words.at(-1)![0] : (words[0]?.[1] ?? ''))).toUpperCase();
 };
 
-export function Avatar({ user, className = 'size-10 text-sm' }: { user: PublicUser; className?: string }) {
+export const presenceText: Record<Presence, string> = { online: 'online', away: 'ausente', dnd: 'não perturbe', offline: 'offline' };
+
+/** Forma além da cor, para dar para distinguir sem depender dela. */
+export function PresenceDot({ presence, className = '' }: { presence: Presence; className?: string }) {
+  const base = `size-3 shrink-0 ${className}`;
+  const inner = {
+    online: <rect width="12" height="12" rx="3.5" fill="#8fbf5a" />,
+    away: <path d="M6 0 12 6 6 12 0 6z" fill="#e8c547" />,
+    dnd: <><rect width="12" height="12" rx="3.5" fill="#fa5442" /><path d="M3 6h6" stroke="#121110" strokeWidth="2.4" /></>,
+    offline: <rect x="1.2" y="1.2" width="9.6" height="9.6" rx="2.6" fill="var(--fundo, var(--color-tinta))" stroke="var(--color-fraco)" strokeWidth="2.4" />,
+  }[presence];
+  return <svg viewBox="0 0 12 12" aria-hidden="true" className={base}>{inner}</svg>;
+}
+
+export function Avatar({ user, presence, className = 'size-10 text-sm' }: { user: PublicUser; presence?: Presence; className?: string }) {
   const [broken, setBroken] = useState<string | null>(null);
-  return user.avatar && broken !== user.avatar
-    ? <img src={user.avatar} alt="" onError={() => setBroken(user.avatar)} className={`shrink-0 rounded-md object-cover ${className}`} />
-    : <span aria-hidden="true" className={`inline-flex shrink-0 items-center justify-center rounded-md border border-borda bg-s2 font-semibold ${className}`}>{initials(user.name)}</span>;
+  const face = user.avatar && broken !== user.avatar
+    ? <img src={user.avatar} alt="" onError={() => setBroken(user.avatar)} className="size-full rounded-md object-cover" />
+    : <span aria-hidden="true" className="grid size-full place-items-center rounded-md font-bold text-sobre" style={{ background: user.color }}>{initials(user.name)}</span>;
+  return (
+    <span className={`relative inline-block shrink-0 ${className}`}>
+      {face}
+      {presence && <span className="absolute -right-[3px] -bottom-[3px] rounded-[5px] bg-(--fundo,var(--color-tinta)) p-[2.5px]"><PresenceDot presence={presence} className="block" /></span>}
+    </span>
+  );
+}
+
+export function ServerIcon({ server, className = 'size-12 text-base' }: { server: { name: string; color: string; icon: string | null }; className?: string }) {
+  return server.icon
+    ? <img src={server.icon} alt="" className={`shrink-0 rounded-lg object-cover ${className}`} />
+    : <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-lg font-extrabold text-sobre ${className}`} style={{ background: server.color }}>{initials(server.name)}</span>;
+}
+
+export function Switch({ on, change, label, about, disabled }: { on: boolean; change: (on: boolean) => void; label: string; about?: string; disabled?: boolean }) {
+  // Vira na hora; se o servidor recusar, volta sozinho.
+  const [ahead, setAhead] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (ahead === null) return;
+    if (ahead === on) return setAhead(null);
+    const timer = setTimeout(() => setAhead(null), 1500);
+    return () => clearTimeout(timer);
+  }, [ahead, on]);
+  return (
+    <label className={`flex min-h-14 items-center justify-between gap-6 border-b border-linha py-3 ${disabled ? 'opacity-60' : 'cursor-pointer'}`}>
+      <span><span className="block font-semibold">{label}</span>{about && <span className="block text-sm text-suave">{about}</span>}</span>
+      <input type="checkbox" role="switch" className="switch" checked={ahead ?? on} disabled={disabled} onChange={(e) => (setAhead(e.target.checked), change(e.target.checked))} />
+    </label>
+  );
+}
+
+export function Choice<T extends string>({ label, value, options, change }: { label: string; value: T; options: readonly (readonly [T, string])[]; change: (value: T) => void }) {
+  return (
+    <fieldset className="py-3">
+      <legend className="mb-2 font-semibold">{label}</legend>
+      <div className="inline-flex max-w-full flex-wrap gap-1 rounded-md border border-borda p-1">
+        {options.map(([id, text]) => (
+          <label key={id} className="relative flex min-h-11 cursor-pointer items-center rounded-sm px-4 text-sm font-semibold text-suave transition-colors hover:text-papel has-checked:bg-papel has-checked:text-tinta has-focus-visible:outline-2 sm:min-h-9">
+            <input type="radio" className="absolute inset-0 opacity-0" checked={value === id} onChange={() => change(id)} />{text}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+export function Range({ label, value, min, max, step, text, change, children }: { label: string; value: number; min: number; max: number; step: number; text: string; change: (value: number) => void; children?: ReactNode }) {
+  return (
+    <label className="block py-3">
+      <span className="flex justify-between font-semibold">{label}<span className="font-mono text-sm font-normal text-suave">{text}</span></span>
+      <span className="relative block">{children}<input type="range" className="relative" min={min} max={max} step={step} value={value} onChange={(e) => change(Number(e.target.value))} /></span>
+    </label>
+  );
+}
+
+export function Swatches({ label, value, change, extra = COLORS }: { label: string; value: string; change: (color: string) => void; extra?: string[] }) {
+  return (
+    <fieldset className="py-3">
+      <legend className="mb-2 font-semibold">{label}</legend>
+      <div className="flex flex-wrap gap-2">
+        {extra.map((c) => (
+          <label key={c} className="relative grid size-11 cursor-pointer place-items-center rounded-md border-2 border-transparent has-checked:border-papel has-focus-visible:outline-2">
+            <input type="radio" className="absolute inset-0 opacity-0" aria-label={c} checked={value.toLowerCase() === c} onChange={() => change(c)} />
+            <span className="size-8 rounded-sm" style={{ background: c }} />
+          </label>
+        ))}
+        <label className="relative grid size-11 cursor-pointer place-items-center rounded-md border border-borda text-suave" title="Escolher outra cor">
+          <input type="color" className="absolute inset-0 size-full cursor-pointer opacity-0" aria-label="Outra cor" value={value} onChange={(e) => change(e.target.value)} />+
+        </label>
+      </div>
+    </fieldset>
+  );
+}
+
+/** Campo que salva ao sair dele ou no Enter, e avisa se deu errado. */
+export function SaveField({ label, value, save, about, max, area, placeholder }: { label: string; value: string; save: (value: string) => Promise<unknown>; about?: string; max: number; area?: boolean; placeholder?: string }) {
+  const [text, setText] = useState(value);
+  const [state, setState] = useState<{ text: string; bad: boolean } | null>(null);
+  useEffect(() => setText(value), [value]);
+  const commit = async () => {
+    if (text.trim() === value) return;
+    try {
+      await save(text.trim());
+      setState({ text: 'Salvo', bad: false });
+      setTimeout(() => setState(null), 1800);
+    } catch (error) {
+      setState({ text: errorText(error), bad: true });
+    }
+  };
+  const shared = { value: text, maxLength: max, placeholder, className: `field ${area ? 'min-h-24 resize-y py-2.5' : ''}`, onBlur: () => void commit() };
+  return (
+    <label className="block py-3">
+      <span className="mb-2 flex items-baseline justify-between gap-4 font-semibold">{label}<span role="status" className="text-sm font-normal text-suave">{state?.text}</span></span>
+      {area ? <textarea {...shared} onChange={(e) => (setText(e.target.value), setState(null))} />
+        : <input {...shared} onChange={(e) => (setText(e.target.value), setState(null))} onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), e.currentTarget.blur())} />}
+      {about && <span className="mt-1.5 block text-sm text-suave">{about}</span>}
+    </label>
+  );
+}
+
+export function ImageField({ label, shape, current, upload, remove }: { label: string; shape: 'square' | 'wide'; current: ReactNode; upload: (image: Blob) => Promise<unknown>; remove: (() => Promise<unknown>) | null }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="py-3">
+      <p className="mb-2 font-semibold">{label}</p>
+      <div className="flex flex-wrap items-center gap-4">
+        {current}
+        <input ref={input} type="file" accept="image/*" hidden aria-label={label} onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          try {
+            await upload(await (shape === 'square' ? cropImage(file, 256, 256) : cropImage(file, 960, 320)));
+          } catch (error) {
+            toast(errorText(error));
+          }
+        }} />
+        <div className="flex gap-2">
+          <button type="button" className="btn btn-sm" onClick={() => input.current?.click()}>{remove ? 'Trocar' : 'Escolher imagem'}</button>
+          {remove && <ActionButton run={remove}>Tirar</ActionButton>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Corta no centro e reduz, para caber em qualquer lugar. */
+export async function cropImage(file: File, width: number, height: number): Promise<Blob> {
+  const image = await createImageBitmap(file).catch(() => null);
+  if (!image) throw new Error('O navegador não abriu essa imagem. Tente JPG ou PNG.');
+  const scale = Math.max(width / image.width, height / image.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d')!.drawImage(image, (width - image.width * scale) / 2, (height - image.height * scale) / 2, image.width * scale, image.height * scale);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.88));
+  if (!blob) throw new Error('Não consegui preparar essa imagem.');
+  return blob;
 }
 
 /** Tela vazia em estilo terminal. */
@@ -102,8 +255,8 @@ export function NameForm({ label, button, submit }: { label: string; button: str
   );
 }
 
-export function Menu({ label, trigger, children, align = 'right', up = false, triggerClass = 'btn-icon' }: {
-  label: string; trigger: ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right' | 'center'; up?: boolean; triggerClass?: string;
+export function Menu({ label, trigger, children, align = 'right', up = false, triggerClass = 'btn-icon', wide = false }: {
+  label: string; trigger: ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right' | 'center'; up?: boolean; triggerClass?: string; wide?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -126,14 +279,14 @@ export function Menu({ label, trigger, children, align = 'right', up = false, tr
       <button ref={button} type="button" className={triggerClass} aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>{trigger}</button>
       {open && (
         <div className={`absolute z-30 ${side} ${up ? 'bottom-full mb-2' : 'top-full mt-2'}`}>
-          <div className="surge w-64 max-w-[calc(100vw-24px)] rounded-lg border border-borda bg-s1 p-1.5">{children(() => setOpen(false))}</div>
+          <div className={`surge ${wide ? 'w-80' : 'w-64'} max-w-[calc(100vw-24px)] rounded-lg border border-borda bg-s1 p-1.5`}>{children(() => setOpen(false))}</div>
         </div>
       )}
     </div>
   );
 }
 
-export function Dialog({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Dialog({ title, onClose, children, wide = false, bare = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; bare?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => ref.current?.showModal(), []);
   return (
@@ -141,13 +294,13 @@ export function Dialog({ title, onClose, children, wide = false }: { title: stri
       ref={ref} aria-label={title} onClose={onClose} onClick={(e) => e.target === ref.current && ref.current.close()}
       className={`m-auto max-h-[calc(var(--tela)-24px)] w-[calc(100vw-24px)] rounded-lg border border-borda bg-tinta p-0 text-papel ${wide ? 'max-w-3xl' : 'max-w-md'}`}
     >
-      <div className="surge p-5">
+      {bare ? <div className="surge relative"><button type="button" className="btn-icon absolute top-2 right-2 z-10 bg-tinta" aria-label="Fechar" onClick={() => ref.current?.close()}><Close /></button>{children}</div> : <div className="surge p-5">
         <header className="mb-4 flex items-center justify-between gap-4">
           <h2 className="text-lg font-bold">{title}</h2>
           <button type="button" className="btn-icon -mr-2" aria-label="Fechar" onClick={() => ref.current?.close()}><Close /></button>
         </header>
         {children}
-      </div>
+      </div>}
     </dialog>
   );
 }

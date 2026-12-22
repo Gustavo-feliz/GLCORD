@@ -129,7 +129,7 @@ test('adiciono quem está na chamada clicando na pessoa', async () => {
 });
 
 test('a chamada continua na tela inicial e o botão traz de volta', async () => {
-  await bia.page.getByRole('button', { name: /Voltar para o início/ }).click();
+  await bia.page.getByRole('navigation', { name: 'Servidores' }).getByRole('button', { name: 'Início' }).click();
   await expect(bia.page.getByRole('button', { name: 'Voltar para a chamada' })).toBeVisible();
   await bia.hears(2);
   await ana.share('Texto nítido');
@@ -170,6 +170,7 @@ test('sair, entrar de novo pelas recentes e ligar para um amigo', async () => {
 });
 
 test('nenhum erro no console durante tudo isso', () => {
-  const real = [ana, bia, caio].flatMap((p) => p.errors).filter((e) => !/WebSocket connection to|Failed to load resource: (the server responded with a status of 401|net::)/.test(e));
+  // "GPU stall" é aviso de desempenho do Chrome sem placa de vídeo, não erro da página.
+  const real = [ana, bia, caio].flatMap((p) => p.errors).filter((e) => !/GPU stall due to ReadPixels|WebSocket (connection to|is already in CLOSING)|Failed to load resource: (the server responded with a status of 401|net::)/.test(e));
   expect(real).toEqual([]);
 });

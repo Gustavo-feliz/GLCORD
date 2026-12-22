@@ -1,14 +1,19 @@
 import { toast } from '../lib/app.ts';
-import { audioContext } from '../lib/sound.ts';
+import { device, settings } from '../lib/settings.ts';
+import { audioContext, ring } from '../lib/sound.ts';
 import { createStore, readLocal, writeLocal } from '../lib/store.ts';
 
 type Kind = 'mic' | 'cam';
 
 interface MediaState {
+  /** O microfone como veio do aparelho: serve para medir o nível. */
   mic: MediaStreamTrack | null;
+  /** O que os outros recebem: com ganho, sensibilidade e "apertar para falar" aplicados. */
+  send: MediaStreamTrack | null;
   cam: MediaStreamTrack | null;
   micOn: boolean;
   camOn: boolean;
+  deaf: boolean;
   micBusy: boolean;
   camBusy: boolean;
   micError: string | null;
@@ -21,7 +26,7 @@ interface MediaState {
 
 /** Microfone e câmera deste aparelho. A mesma captura testada na entrada segue para a chamada. */
 export const media = createStore<MediaState>({
-  mic: null, cam: null, micBusy: false, camBusy: false, micError: null, camError: null, devices: [], speaking: false,
+  mic: null, send: null, cam: null, deaf: false, micBusy: false, camBusy: false, micError: null, camError: null, devices: [], speaking: false,
   micOn: readLocal('micOn', true), camOn: readLocal('camOn', false), micId: readLocal('micId', ''), camId: readLocal('camId', ''),
 });
 
@@ -39,10 +44,16 @@ function explain(error: unknown, kind: Kind): string {
 }
 
 function constraints(kind: Kind, deviceId: string): MediaStreamConstraints {
-  const device = deviceId ? { deviceId: { exact: deviceId } } : {};
-  if (kind === 'mic') return { audio: { ...device, echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
-  const size = isPhone ? { width: { ideal: 960 }, height: { ideal: 540 } } : { width: { ideal: 1280 }, height: { ideal: 720 } };
-  return { video: { ...device, ...size, frameRate: { ideal: 30, max: 30 } } };
+  const chosen = deviceId ? { deviceId: { exact: deviceId } } : {};
+  if (kind === 'mic') {
+    const { echo, noise, gain } = device.get();
+    return { audio: { ...chosen, echoCancellation: echo, noiseSuppression: noise, autoGainControl: gain } };
+  }
+  const { camQuality } = settings.get();
+  const size = camQuality === 'economy' ? { width: { ideal: 640 }, height: { ideal: 360 } }
+    : camQuality === 'high' ? { width: { ideal: 1920 }, height: { ideal: 1080 } }
+    : isPhone ? { width: { ideal: 960 }, height: { ideal: 540 } } : { width: { ideal: 1280 }, height: { ideal: 720 } };
+  return { video: { ...chosen, ...size, frameRate: { ideal: 30, max: 30 } } };
 }
 
 const generation = { mic: 0, cam: 0 };
@@ -78,10 +89,12 @@ async function open(kind: Kind) {
       if (kind === 'mic') void open('mic');
       else closeCam();
     };
-    if (kind === 'mic') track.enabled = media.get().micOn;
   }
   media.set({ [kind]: track, [`${kind}Busy`]: false, [`${kind}Error`]: error, ...(kind === 'cam' && !track ? { camOn: false } : {}) });
-  if (kind === 'mic') listen(track);
+  if (kind === 'mic') {
+    listen(track);
+    buildSend(track);
+  }
   await refreshDevices();
 }
 
@@ -98,6 +111,59 @@ async function refreshDevices() {
   media.set({ devices: devices.filter((d) => d.deviceId && d.label) });
 }
 navigator.mediaDevices?.addEventListener?.('devicechange', () => void refreshDevices());
+
+// ── O que sai para os outros ────────────────────────────────────────────────
+
+let gainNode: { source: MediaStreamAudioSourceNode; gain: GainNode } | null = null;
+let held = false;
+let lastOpen = 0;
+
+/** Com volume normal manda uma cópia direta; só passa pelo WebAudio quando há ganho para aplicar. */
+function buildSend(track: MediaStreamTrack | null) {
+  gainNode?.source.disconnect();
+  gainNode = null;
+  media.get().send?.stop();
+  let send = track?.clone() ?? null;
+  const { inputVolume } = device.get();
+  if (send && inputVolume !== 1) {
+    const context = audioContext();
+    const source = context.createMediaStreamSource(new MediaStream([send]));
+    const gain = context.createGain();
+    gain.gain.value = inputVolume;
+    const out = context.createMediaStreamDestination();
+    source.connect(gain).connect(out);
+    gainNode = { source, gain };
+    send = out.stream.getAudioTracks()[0]!;
+  }
+  media.set({ send });
+  gate();
+}
+
+function gate(level = 0) {
+  const { mic, send, micOn, deaf } = media.get();
+  const { inputMode, autoSensitivity, sensitivity } = device.get();
+  if (level > sensitivity) lastOpen = Date.now();
+  // Em segundo plano o navegador atrasa a medição: melhor deixar aberto do que cortar palavras.
+  const open = inputMode === 'talk' ? held : autoSensitivity || document.hidden || Date.now() - lastOpen < 350;
+  const live = micOn && !deaf;
+  if (mic && mic.enabled !== live) mic.enabled = live;
+  if (send) send.enabled = live && open;
+}
+
+let before = device.get();
+device.subscribe(() => {
+  const now = device.get();
+  const was = before;
+  before = now;
+  const { mic } = media.get();
+  if (!mic) return;
+  if (now.echo !== was.echo || now.noise !== was.noise || now.gain !== was.gain) void open('mic');
+  else if (now.inputVolume !== was.inputVolume) {
+    if (gainNode && now.inputVolume !== 1) gainNode.gain.gain.value = now.inputVolume;
+    else buildSend(mic);
+  }
+  gate();
+});
 
 // ── Quem está falando ───────────────────────────────────────────────────────
 
@@ -130,8 +196,11 @@ function listen(track: MediaStreamTrack | null) {
     for (const v of samples) sum += v * v;
     const level = Math.sqrt(sum / samples.length);
     for (const fn of levelListeners) fn(level);
-    if (level > 0.018) lastLoud = Date.now();
-    const speaking = media.get().micOn && Date.now() - lastLoud < 450;
+    gate(level);
+    const { inputMode, autoSensitivity, sensitivity } = device.get();
+    if (level > (inputMode === 'voice' && !autoSensitivity ? sensitivity : 0.018)) lastLoud = Date.now();
+    const { micOn, deaf } = media.get();
+    const speaking = micOn && !deaf && (inputMode === 'voice' || held) && Date.now() - lastLoud < 450;
     if (speaking !== media.get().speaking) media.set({ speaking });
   }, 80);
   analyser = { node, source, timer };
@@ -150,14 +219,35 @@ export const devices = {
   toggleMic() {
     const s = media.get();
     if (!s.mic) {
-      media.set({ micOn: true });
+      media.set({ micOn: true, deaf: false });
       if (!s.micBusy) void open('mic');
       return;
     }
-    const micOn = !s.micOn;
-    s.mic.enabled = micOn;
-    media.set({ micOn, speaking: false });
+    // Estava sem ouvir: ligar o microfone volta a ouvir também.
+    const micOn = s.deaf || !s.micOn;
+    media.set({ micOn, deaf: false, speaking: false });
+    gate();
+    ring[micOn ? 'on' : 'off']();
     writeLocal('micOn', micOn);
+  },
+  toggleDeaf() {
+    const deaf = !media.get().deaf;
+    media.set({ deaf, speaking: false });
+    gate();
+    ring[deaf ? 'off' : 'on']();
+  },
+  /** Tecla de "apertar para falar". */
+  hold(on: boolean) {
+    if (held === on) return;
+    held = on;
+    gate();
+  },
+  setMic(on: boolean) {
+    media.set({ micOn: on });
+    gate();
+  },
+  reopenCam() {
+    if (media.get().camOn) void open('cam');
   },
   toggleCam() {
     const s = media.get();
@@ -180,6 +270,7 @@ export const devices = {
     s.mic?.stop();
     s.cam?.stop();
     listen(null);
+    buildSend(null);
     media.set({ mic: null, cam: null, micBusy: false, camBusy: false });
   },
 };

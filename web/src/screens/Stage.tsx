@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PeerInfo } from '../../../shared/types.ts';
 import { call, engine, isMe } from '../call/engine.ts';
 import { media } from '../call/media.ts';
+import { settings } from '../lib/settings.ts';
 import { useStore } from '../lib/store.ts';
-import { Expand, MicOff, Screen } from '../ui/icons.tsx';
+import { EarsOff, Expand, MicOff, Screen } from '../ui/icons.tsx';
 import { Avatar } from '../ui/parts.tsx';
 import { LiveVideo } from '../ui/video.tsx';
 
@@ -74,6 +75,7 @@ function Tile({ peer, open, small = false }: { peer: PeerInfo; open: (peerId: st
   const mine = isMe(peer);
   const status = useStore(call, (s) => s.links[peer.peerId]);
   const myCam = useStore(media, (s) => (mine ? s.cam : null));
+  const mirror = useStore(settings, (s) => s.mirror);
   const [own, setOwn] = useState<MediaStream | null>(null);
   useEffect(() => setOwn(myCam ? new MediaStream([myCam]) : null), [myCam]);
   const stream = mine ? own : engine.stream(peer.peerId, 'cam');
@@ -84,12 +86,13 @@ function Tile({ peer, open, small = false }: { peer: PeerInfo; open: (peerId: st
     : status !== 'connected' ? 'conectando' : null;
   return (
     <button
+      style={{ background: `color-mix(in srgb, ${peer.user.color} 16%, var(--color-s1))` }}
       type="button" onClick={() => open(peer.peerId)} data-peer={peer.user.name} data-status={mine ? 'me' : status}
       aria-label={`${peer.user.name}${mine ? ' (você)' : ''}. Abrir opções`}
-      className={`relative block size-full overflow-hidden rounded-lg bg-s1 text-left outline-offset-[-2px] transition-[box-shadow] ${peer.speaking ? 'shadow-[inset_0_0_0_2px_var(--color-coral)]' : 'shadow-[inset_0_0_0_1px_var(--color-linha)]'}`}
+      className={`relative block size-full overflow-hidden rounded-lg text-left outline-offset-[-2px] transition-[box-shadow] ${peer.speaking ? 'shadow-[inset_0_0_0_2px_var(--color-coral)]' : 'shadow-[inset_0_0_0_1px_var(--color-linha)]'}`}
     >
       {peer.cam && stream
-        ? <LiveVideo stream={stream} mirrored={mine} waiting={trouble ? undefined : 'abrindo a câmera'} className="p-[2px] [&_video]:rounded-[8px]" />
+        ? <LiveVideo stream={stream} mirrored={mine && mirror} waiting={trouble ? undefined : 'abrindo a câmera'} className="p-[2px] [&_video]:rounded-[8px]" />
         : <span className={`grid size-full place-items-center ${small ? 'pb-4' : ''}`}><Avatar user={peer.user} className={small ? 'size-11 text-sm' : 'size-24 text-3xl'} /></span>}
       {trouble && (
         <span className="absolute inset-0 grid place-items-center bg-tinta/85 p-2 text-center font-mono text-[13px]">
@@ -97,7 +100,7 @@ function Tile({ peer, open, small = false }: { peer: PeerInfo; open: (peerId: st
         </span>
       )}
       <span className={`absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-12px)] items-center gap-1.5 rounded-sm bg-tinta/85 px-2 ${small ? 'py-0.5 text-xs' : 'py-1 text-sm'}`}>
-        {!peer.mic && <MicOff className="size-3.5" />}
+        {peer.deaf ? <EarsOff className="size-3.5" /> : !peer.mic && <MicOff className="size-3.5" />}
         <span className="truncate">{mine ? 'Você' : peer.user.name}</span>
         {peer.screen && <Screen className="size-3.5 text-coral" />}
       </span>

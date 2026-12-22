@@ -5,12 +5,12 @@ import { devices, media, onLevel } from '../call/media.ts';
 import { api, errorText } from '../lib/api.ts';
 import { app, confirmAction, socket, toast } from '../lib/app.ts';
 import { callLink, callPath, navigate } from '../lib/router.ts';
+import { settings } from '../lib/settings.ts';
 import { audioContext } from '../lib/sound.ts';
 import { useStore } from '../lib/store.ts';
 import { DevicePicker } from '../ui/DevicePicker.tsx';
 import { Back, Cam, CamOff, Mic, MicOff } from '../ui/icons.tsx';
 import { InvitePanel } from '../ui/InvitePanel.tsx';
-import { Logo } from '../ui/Logo.tsx';
 import { ActionButton, Avatar, CopyButton, Terminal } from '../ui/parts.tsx';
 import { LiveVideo } from '../ui/video.tsx';
 
@@ -104,7 +104,7 @@ export function Lobby({ code }: { code: string }) {
                 {peers.map((p) => <li key={p.peerId} className="flex max-w-full items-center gap-2.5"><Avatar user={p.user} className="size-9 text-xs" /><span className="truncate font-semibold">{p.user.name}</span></li>)}
               </ul>
             )}
-            <div className="max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-20 max-lg:border-t max-lg:border-linha max-lg:bg-tinta max-lg:p-3 max-lg:pb-[max(12px,env(safe-area-inset-bottom))] lg:mt-5">
+            <div className="max-lg:fixed max-lg:right-0 max-lg:left-0 md:max-lg:left-82 max-lg:bottom-0 max-lg:z-20 max-lg:border-t max-lg:border-linha max-lg:bg-tinta max-lg:p-3 max-lg:pb-[max(12px,env(safe-area-inset-bottom))] lg:mt-5">
               <button type="button" className="btn btn-main min-h-14 w-full text-lg" disabled={joining || !connected} onClick={join}>
                 {!connected ? 'Reconectando' : joining ? 'Entrando' : 'Entrar na chamada'}
               </button>
@@ -126,12 +126,11 @@ export function Lobby({ code }: { code: string }) {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mx-auto min-h-(--tela) max-w-6xl px-5 pb-32 sm:px-10 lg:pb-16">
-      <header className="flex h-20 items-center gap-2">
-        <button type="button" className="btn-icon -ml-3" aria-label="Voltar para o início" onClick={() => navigate('/')}><Back /></button>
-        <Logo />
-      </header>
-      <main className="lg:pt-6">{children}</main>
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto max-w-6xl px-5 pb-32 sm:px-8 lg:pb-12">
+        <header className="flex h-16 items-center md:h-10"><button type="button" className="btn-icon -ml-3 md:hidden" aria-label="Voltar para o início" onClick={() => navigate('/')}><Back /></button></header>
+        {children}
+      </div>
     </div>
   );
 }
@@ -139,13 +138,14 @@ function Shell({ children }: { children: React.ReactNode }) {
 function Preview() {
   const s = useStore(media, (m) => m);
   const me = useStore(app, (a) => a.me)!;
+  const mirror = useStore(settings, (x) => x.mirror);
   const [stream, setStream] = useState<MediaStream | null>(null);
   useEffect(() => setStream(s.cam ? new MediaStream([s.cam]) : null), [s.cam]);
   const problems = [s.micError, s.camError].filter((e) => e !== null);
   return (
     <div>
       <div className="relative aspect-video overflow-hidden rounded-lg border border-linha bg-s1">
-        {s.camOn && stream ? <LiveVideo stream={stream} mirrored waiting="abrindo a câmera" /> : (
+        {s.camOn && stream ? <LiveVideo stream={stream} mirrored={mirror} waiting="abrindo a câmera" /> : (
           <div className="grid size-full place-items-center">
             {s.camBusy ? <p className="font-mono text-[13px] text-suave">abrindo a câmera</p> : <Avatar user={me} className="size-16 text-xl max-sm:-translate-y-5 sm:size-24 sm:text-3xl" />}
           </div>

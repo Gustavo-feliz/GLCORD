@@ -1,6 +1,7 @@
 import type { CallDetails, IceServer, PeerInfo, PeerState, ScreenMode, TrackSlot } from '../../../shared/types.ts';
 import { app, beforeSignOut, socket, toast } from '../lib/app.ts';
-import { callPath, navigate } from '../lib/router.ts';
+import { currentPath, navigate, roomPath } from '../lib/router.ts';
+import { device, settings } from '../lib/settings.ts';
 import { ring } from '../lib/sound.ts';
 import { createStore, readLocal, writeLocal } from '../lib/store.ts';
 import { planSend } from './bitrate.ts';
@@ -52,6 +53,8 @@ const others = () => call.get().peers.filter((p) => p.peerId !== call.get().myPe
 export const me = () => call.get().peers.find((p) => p.peerId === call.get().myPeerId);
 export const canShareScreen = typeof navigator.mediaDevices?.getDisplayMedia === 'function' && !/Android|iPhone|iPad/i.test(navigator.userAgent);
 
+export const canChooseSpeaker = 'setSinkId' in HTMLMediaElement.prototype;
+
 /** O iPhone não deixa a página mudar o volume, só tirar o som. */
 export const canSetVolume = (() => {
   const probe = document.createElement('audio');
@@ -62,7 +65,7 @@ export const canSetVolume = (() => {
 const myState = (): PeerState => {
   const m = media.get();
   const s = call.get();
-  return { mic: m.micOn && m.mic !== null, cam: m.camOn && m.cam !== null, screen: s.screen, speaking: m.speaking, watching: viewing ? s.watching : null };
+  return { mic: m.micOn && !m.deaf && m.mic !== null, deaf: m.deaf, cam: m.camOn && m.cam !== null, screen: s.screen, speaking: m.speaking, watching: viewing ? s.watching : null };
 };
 
 let lastSent = '';
@@ -166,7 +169,10 @@ socket.on('signal', ({ from, signal }) => {
     if (signal.description?.type === 'offer' && !link.initiator) link.hello();
     return;
   }
-  if (link.remoteSid && link.remoteSid !== signal.sid) link = rebuild(from);
+  // A outra ponta trocou de conexão. Se já está respondendo à minha oferta atual, é só adotar a nova;
+  // refazer aqui também faria as duas pontas se refazerem para sempre.
+  const answersMe = link.initiator && signal.rsid === link.sid;
+  if (link.remoteSid && link.remoteSid !== signal.sid && !answersMe) link = rebuild(from);
   link.remoteSid = signal.sid;
   link.receive(signal);
 });
@@ -218,18 +224,18 @@ function tick() {
 
 function updateLinks() {
   const { myPeerId, screen } = call.get();
-  const { mic, cam, camOn } = media.get();
+  const { send, cam, camOn } = media.get();
   const list = others();
   const viewers = list.filter((p) => p.watching === myPeerId);
   const plan = planSend({
     others: Math.max(1, list.length), viewers: Math.max(1, viewers.length),
-    someoneSharing: call.get().peers.some((p) => p.screen !== null), mode: screen,
+    someoneSharing: call.get().peers.some((p) => p.screen !== null), mode: screen, quality: settings.get().camQuality,
   });
   for (const peer of list) {
     const link = remotes.get(peer.peerId)?.link;
     if (!link) continue;
     const watches = screen !== null && peer.watching === myPeerId;
-    link.setTrack('mic', mic);
+    link.setTrack('mic', send);
     link.setTrack('cam', camOn ? cam : null);
     link.setTrack('screen', watches ? (screenStream?.getVideoTracks()[0] ?? null) : null);
     link.setTrack('screenAudio', watches ? (screenStream?.getAudioTracks()[0] ?? null) : null);
@@ -239,11 +245,16 @@ function updateLinks() {
 
 function applyVolumes() {
   const { volumes, peers, watching } = call.get();
+  const { deaf } = media.get();
   for (const [peerId, remote] of remotes) {
     const user = peers.find((p) => p.peerId === peerId)?.user;
     const set = (el: HTMLAudioElement, value: number, silent = false) => {
-      el.volume = value;
-      el.muted = silent || value === 0;
+      el.volume = Math.min(1, value * device.get().outputVolume);
+      el.muted = silent || deaf || el.volume === 0;
+      const { speakerId } = device.get();
+      if (canChooseSpeaker && el.sinkId !== speakerId) {
+        el.setSinkId(speakerId).catch(() => {}); // A caixa de som escolhida saiu: continua na padrão.
+      }
     };
     set(remote.audio.mic, volumes[user?.id ?? ''] ?? 1);
     set(remote.audio.screenAudio, volumes[`${user?.id}:tela`] ?? 1, watching !== peerId);
@@ -293,14 +304,15 @@ socket.on('call:speaking', ({ peerId, speaking }) => {
 socket.on('call:code', ({ callId, code }) => {
   const current = call.get().call;
   if (current?.id !== callId) return;
-  if (location.pathname === callPath(current.code)) navigate(callPath(code), true);
+  if (currentPath() === roomPath(current)) navigate(roomPath({ ...current, code }), true);
   call.set({ call: { ...current, code } });
 });
 socket.on('call:out', ({ callId, reason }) => {
-  if (call.get().call?.id !== callId) return;
-  toast({ removed: 'Você foi removido da chamada.', deleted: 'A chamada foi apagada por quem criou.', replaced: 'Você entrou por outra aba ou aparelho.' }[reason]);
+  const current = call.get().call;
+  if (current?.id !== callId) return;
+  toast({ removed: 'Você foi removido daqui.', deleted: 'Este lugar foi apagado por quem cuida dele.', replaced: 'Você entrou por outra aba ou aparelho.' }[reason]);
   finish();
-  navigate('/');
+  if (reason !== 'replaced' && currentPath() === roomPath(current)) navigate(current.serverId ? `/s/${current.serverId}` : '/');
 });
 
 // A sinalização voltou: retoma o lugar na chamada e conserta só as conexões que caíram.
@@ -327,11 +339,17 @@ media.subscribe(() => {
   if (call.get().phase !== 'in') return;
   updateLinks();
   const mine = me();
+  applyVolumes();
   const state = myState();
-  if (mine && (mine.mic !== state.mic || mine.cam !== state.cam || mine.speaking !== state.speaking)) {
+  if (mine && (mine.mic !== state.mic || mine.deaf !== state.deaf || mine.cam !== state.cam || mine.speaking !== state.speaking)) {
     call.set((s) => ({ peers: s.peers.map((p) => (p.peerId === s.myPeerId ? { ...p, ...state, watching: p.watching } : p)) }));
     publish();
   }
+});
+
+device.subscribe(applyVolumes);
+settings.subscribe(() => {
+  if (call.get().phase === 'in') updateLinks();
 });
 
 async function keepAwake() {
@@ -363,6 +381,7 @@ export const engine = {
   join(details: CallDetails, done: (error: string | null) => void) {
     if (call.get().phase !== 'idle') engine.leave(true);
     const myPeerId = crypto.randomUUID();
+    if (settings.get().joinMuted) devices.setMic(false);
     call.set({ phase: 'joining', call: details, myPeerId });
     const fail = (error: string) => {
       if (call.get().myPeerId !== myPeerId) return;
@@ -377,6 +396,7 @@ export const engine = {
       call.set({ phase: 'in' });
       applyRoster(reply.peers);
       ticker = setInterval(tick, 1000);
+      ring.joined();
       void keepAwake();
       done(null);
     });
