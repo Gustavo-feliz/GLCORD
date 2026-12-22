@@ -2,12 +2,116 @@ export interface PublicUser {
   id: string;
   name: string;
   avatar: string | null;
+  color: string;
+  statusText: string;
 }
 
-export type Presence = 'offline' | 'online' | 'in-call';
+/** O que a pessoa escolhe. "invisible" aparece como offline para os outros. */
+export type Status = 'online' | 'away' | 'dnd' | 'invisible';
+export type Presence = 'offline' | 'online' | 'away' | 'dnd';
 
 export interface Friend extends PublicUser {
   presence: Presence;
+  inCall: boolean;
+}
+
+export interface Me extends PublicUser {
+  status: Status;
+  bio: string;
+  banner: string | null;
+  privacyRequests: 'all' | 'none';
+  privacyDm: 'friends' | 'servers';
+}
+
+export interface Profile extends PublicUser {
+  bio: string;
+  banner: string | null;
+  presence: Presence;
+  createdAt: number;
+  relation: 'me' | 'none' | 'friends' | 'incoming' | 'outgoing';
+  blocked: boolean;
+  servers: { id: string; name: string; color: string; icon: string | null }[];
+}
+
+export type RoomKind = 'call' | 'dm' | 'text' | 'voice';
+export type NotifyLevel = 'all' | 'mentions' | 'none';
+
+export interface Channel {
+  id: string;
+  kind: 'text' | 'voice';
+  name: string;
+  topic: string;
+  section: string;
+}
+
+export interface Role {
+  id: string;
+  name: string;
+  color: string;
+  perms: number;
+}
+
+export interface VoicePerson {
+  user: PublicUser;
+  mic: boolean;
+  deaf: boolean;
+  cam: boolean;
+  screen: boolean;
+}
+
+export interface ServerInfo {
+  id: string;
+  name: string;
+  description: string;
+  color: string;
+  icon: string | null;
+  banner: string | null;
+  code: string;
+  ownerId: string;
+  /** Soma das permissões que EU tenho aqui. */
+  perms: number;
+  notify: NotifyLevel;
+  channels: Channel[];
+  roles: Role[];
+  voice: Record<string, VoicePerson[]>;
+}
+
+export interface ServerMember {
+  user: PublicUser;
+  presence: Presence;
+  inCall: boolean;
+  roleIds: string[];
+  joinedAt: number;
+}
+
+export interface ServerInvite {
+  id: string;
+  server: { id: string; name: string; color: string; icon: string | null; members: number };
+  from: PublicUser;
+}
+
+export interface DirectRoom {
+  id: string;
+  user: Friend;
+  lastAt: number;
+}
+
+export interface Unread {
+  count: number;
+  mentions: number;
+}
+
+export interface Activity {
+  room: { id: string; kind: RoomKind; serverId: string | null; title: string; path: string };
+  message: { id: number; author: PublicUser; excerpt: string };
+  mention: boolean;
+}
+
+export interface SessionInfo {
+  id: string;
+  label: string;
+  lastSeen: number;
+  current: boolean;
 }
 
 export interface FriendsState {
@@ -28,6 +132,10 @@ export interface CallSummary {
 
 export interface CallDetails {
   id: string;
+  kind: RoomKind;
+  /** Nome do canal ou da outra pessoa. Vazio nas chamadas por código. */
+  name: string;
+  serverId: string | null;
   code: string;
   nickname: string | null;
   isOwner: boolean;
@@ -37,6 +145,7 @@ export interface CallDetails {
 export interface Invite {
   id: string;
   callId: string;
+  kind: RoomKind;
   code: string;
   label: string | null;
   from: PublicUser;
@@ -47,6 +156,7 @@ export type ScreenMode = 'text' | 'motion';
 
 export interface PeerState {
   mic: boolean;
+  deaf: boolean;
   cam: boolean;
   screen: ScreenMode | null;
   speaking: boolean;
@@ -79,6 +189,8 @@ export interface ChatMessage {
   replyTo: { id: number; author: string; excerpt: string } | null;
   reactions: { emoji: string; users: string[] }[];
   createdAt: number;
+  editedAt: number | null;
+  pinned: boolean;
   deleted: boolean;
 }
 
@@ -116,7 +228,12 @@ export interface Signal {
 }
 
 export interface SyncState {
-  me: PublicUser;
+  me: Me;
+  settings: Record<string, unknown>;
+  servers: ServerInfo[];
+  serverInvites: ServerInvite[];
+  dms: DirectRoom[];
+  unread: Record<string, Unread>;
   friends: FriendsState;
   invites: Invite[];
   recents: CallSummary[];
@@ -130,6 +247,15 @@ export interface ServerEvents {
   friends: (state: FriendsState) => void;
   invites: (invites: Invite[]) => void;
   recents: (calls: CallSummary[]) => void;
+  me: (me: Me) => void;
+  servers: (servers: ServerInfo[]) => void;
+  serverInvites: (invites: ServerInvite[]) => void;
+  'server:voice': (data: { serverId: string; voice: ServerInfo['voice'] }) => void;
+  'server:members': (data: { serverId: string; members: ServerMember[] }) => void;
+  dms: (rooms: DirectRoom[]) => void;
+  activity: (activity: Activity) => void;
+  read: (data: { callId: string; unread: Unread | null }) => void;
+  typing: (data: { callId: string; user: PublicUser }) => void;
   'invite:declined': (by: PublicUser) => void;
   'call:roster': (data: { callId: string; peers: PeerInfo[] }) => void;
   'call:speaking': (data: { callId: string; peerId: string; speaking: boolean }) => void;
@@ -148,6 +274,9 @@ export interface ClientEvents {
     ack: Ack<{ peers: PeerInfo[]; ice: IceServer[] }>,
   ) => void;
   'call:leave': () => void;
+  'server:open': (data: { serverId: string }, ack: Ack<{ members: ServerMember[] }>) => void;
+  read: (data: { callId: string; id: number }) => void;
+  typing: (data: { callId: string }) => void;
   'call:state': (state: Partial<PeerState>) => void;
   signal: (data: { to: string; signal: Signal }) => void;
 }

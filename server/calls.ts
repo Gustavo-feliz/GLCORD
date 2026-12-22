@@ -3,11 +3,12 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { CODE_ALPHABET, normalizeCode } from '../shared/constants.ts';
-import type { CallDetails, CallSummary, Invite, PublicUser } from '../shared/types.ts';
-import { param, parse, toUser, type Ctx, type Routes } from './context.ts';
+import type { CallDetails, CallSummary, Invite, PublicUser, RoomKind } from '../shared/types.ts';
+import { param, parse, toUser, type Ctx, type Routes, type UserRow } from './context.ts';
 import type { Db } from './db.ts';
 import { HttpError } from './errors.ts';
 import { MINUTE } from './limiter.ts';
+import { memberCall, memberIds, startReading, type RoomRow } from './rooms.ts';
 import { findByName, isBlocked, relation, requestFriend } from './people.ts';
 
 const NO_CALL = 'Não achei nenhuma chamada com esse código.';
@@ -24,39 +25,21 @@ function freshCode(db: Db): string {
   }
 }
 
-interface CallRow {
-  id: string;
-  code: string;
-  owner_id: string;
-  nickname: string | null;
-}
-
-/** A chamada, só se a pessoa faz parte dela. É a porta de entrada de toda rota e todo evento. */
-export function memberCall(db: Db, callId: string, userId: string): CallRow {
-  const row = db.get<CallRow>(
-    `SELECT c.id, c.code, c.owner_id, m.nickname FROM calls c JOIN call_members m ON m.call_id = c.id
-     WHERE c.id = ? AND m.user_id = ? AND m.removed = 0`, callId, userId,
-  );
-  if (!row) throw new HttpError(404, 'Essa chamada não existe mais ou você não faz parte dela.');
-  return row;
-}
-
-function ownedCall(db: Db, callId: string, userId: string): CallRow {
+function ownedCall(db: Db, callId: string, userId: string): RoomRow {
   const call = memberCall(db, callId, userId);
+  if (call.kind !== 'call') throw new HttpError(400, 'Isso só vale para chamadas por código.');
   if (call.owner_id !== userId) throw new HttpError(403, 'Só quem criou a chamada pode fazer isso.');
   return call;
 }
 
-function addMember(db: Db, callId: string, userId: string) {
+export function addMember(db: Db, callId: string, userId: string) {
   db.run(
     `INSERT INTO call_members (call_id, user_id, last_used_at) VALUES (?, ?, ?)
      ON CONFLICT (call_id, user_id) DO UPDATE SET last_used_at = excluded.last_used_at, hidden = 0, removed = 0`,
     callId, userId, Date.now(),
   );
+  startReading(db, callId, userId);
 }
-
-export const memberIds = (db: Db, callId: string): string[] =>
-  db.all<{ user_id: string }>('SELECT user_id FROM call_members WHERE call_id = ? AND removed = 0', callId).map((r) => r.user_id);
 
 export function touchCall(db: Db, callId: string, userId: string) {
   db.run('UPDATE call_members SET last_used_at = ?, hidden = 0 WHERE call_id = ? AND user_id = ?', Date.now(), callId, userId);
@@ -66,7 +49,7 @@ export function recentCalls(ctx: Ctx, userId: string): CallSummary[] {
   return ctx.db.all<{ id: string; code: string; owner_id: string; nickname: string | null; last_used_at: number }>(
     `SELECT c.id, c.code, c.owner_id, m.nickname, m.last_used_at
      FROM call_members m JOIN calls c ON c.id = m.call_id
-     WHERE m.user_id = ? AND m.hidden = 0 AND m.removed = 0 ORDER BY m.last_used_at DESC LIMIT 20`, userId,
+     WHERE m.user_id = ? AND c.kind = 'call' AND m.hidden = 0 AND m.removed = 0 ORDER BY m.last_used_at DESC LIMIT 20`, userId,
   ).map((r) => ({
     id: r.id, code: r.code, nickname: r.nickname, isOwner: r.owner_id === userId,
     lastUsedAt: r.last_used_at, online: ctx.hub.countIn(r.id),
@@ -74,21 +57,27 @@ export function recentCalls(ctx: Ctx, userId: string): CallSummary[] {
 }
 
 export function pendingInvites(ctx: Ctx, userId: string): Invite[] {
-  return ctx.db.all<{ invite_id: string; call_id: string; code: string; nickname: string | null; created_at: number; id: string; name: string; avatar: string | null }>(
-    `SELECT i.id AS invite_id, i.call_id, c.code, m.nickname, i.created_at, u.id, u.name, u.avatar
+  return ctx.db.all<UserRow & { invite_id: string; call_id: string; code: string; kind: RoomKind; nickname: string | null; created_at: number }>(
+    `SELECT i.id AS invite_id, i.call_id, c.code, c.kind, m.nickname, i.created_at, u.id, u.name, u.avatar, u.color, u.status_text
      FROM invites i JOIN calls c ON c.id = i.call_id JOIN users u ON u.id = i.from_id
      LEFT JOIN call_members m ON m.call_id = i.call_id AND m.user_id = i.from_id
      WHERE i.to_id = ? ORDER BY i.created_at DESC LIMIT 20`, userId,
-  ).map((r) => ({ id: r.invite_id, callId: r.call_id, code: r.code, label: r.nickname, createdAt: r.created_at, from: toUser(r) }));
+  ).map((r) => ({ id: r.invite_id, callId: r.call_id, kind: r.kind, code: r.kind === 'call' ? r.code : '', label: r.nickname, createdAt: r.created_at, from: toUser(r) }));
 }
 
-function details(db: Db, call: CallRow, userId: string): CallDetails {
-  const members = db.all<{ id: string; name: string; avatar: string | null }>(
-    `SELECT u.id, u.name, u.avatar FROM call_members m JOIN users u ON u.id = m.user_id
+export function details(db: Db, call: RoomRow, userId: string): CallDetails {
+  const members = db.all<UserRow>(
+    `SELECT u.id, u.name, u.avatar, u.color, u.status_text FROM call_members m JOIN users u ON u.id = m.user_id
      WHERE m.call_id = ? AND m.removed = 0 ORDER BY u.name_key`, call.id,
   ).map(toUser);
-  return { id: call.id, code: call.code, nickname: call.nickname, isOwner: call.owner_id === userId, members };
+  return {
+    id: call.id, kind: call.kind, serverId: call.server_id, code: call.kind === 'call' ? call.code : '',
+    name: call.kind === 'dm' ? (members.find((m) => m.id !== userId)?.name ?? '') : call.name,
+    nickname: call.nickname, isOwner: call.kind === 'call' && call.owner_id === userId, members,
+  };
 }
+
+const memberKind = (db: Db, id: string) => db.get<{ kind: RoomKind }>('SELECT kind FROM calls WHERE id = ?', id)?.kind;
 
 function createCall(db: Db, ownerId: string): string {
   const id = randomUUID();
@@ -99,8 +88,10 @@ function createCall(db: Db, ownerId: string): string {
   return id;
 }
 
-function invite(ctx: Ctx, call: CallRow, from: PublicUser, to: PublicUser) {
+export function invite(ctx: Ctx, call: RoomRow, from: PublicUser, to: PublicUser) {
   const { db, hub } = ctx;
+  if (call.server_id) throw new HttpError(400, 'Para chamar alguém para cá, convide para o servidor.');
+  if (call.kind === 'dm' && !memberIds(db, call.id).includes(to.id)) throw new HttpError(400, 'Essa conversa é só de vocês dois. Crie uma chamada para juntar mais gente.');
   if (isBlocked(db, to.id, from.id)) throw new HttpError(404, 'Não achei ninguém com esse nome.');
   if (hub.isIn(call.id, to.id)) throw new HttpError(409, `${to.name} já está na chamada.`);
   const removed = db.get<{ removed: number }>('SELECT removed FROM call_members WHERE call_id = ? AND user_id = ?', call.id, to.id)?.removed;
@@ -118,9 +109,9 @@ const inviteSchema = z.union([z.object({ name: z.string().min(1).max(80) }), z.o
 export const callRoutes: Routes = (app, ctx) => {
   const { db, hub, limiter } = ctx;
 
-  const inviteFriend = (call: CallRow, from: PublicUser, userId: string) => {
+  const inviteFriend = (call: RoomRow, from: PublicUser, userId: string) => {
     if (relation(db, from.id, userId) !== 'friends') throw new HttpError(403, 'Vocês ainda não são amigos. Convide pelo nome.');
-    const row = db.get<{ id: string; name: string; avatar: string | null }>('SELECT id, name, avatar FROM users WHERE id = ?', userId)!;
+    const row = db.get<UserRow>('SELECT id, name, avatar, color, status_text FROM users WHERE id = ?', userId)!;
     invite(ctx, call, from, toUser(row));
   };
 
@@ -141,7 +132,7 @@ export const callRoutes: Routes = (app, ctx) => {
     limiter.check(byUser, 20, 10 * MINUTE);
     limiter.check(byIp, 60, 10 * MINUTE);
     const code = normalizeCode(parse(z.object({ code: z.string().max(300) }), request.body).code);
-    const row = code ? db.get<{ id: string }>('SELECT id FROM calls WHERE code = ?', code) : undefined;
+    const row = code ? db.get<{ id: string }>("SELECT id FROM calls WHERE code = ? AND kind = 'call'", code) : undefined;
     if (!row) {
       limiter.add(byUser, 10 * MINUTE);
       limiter.add(byIp, 10 * MINUTE);
@@ -185,8 +176,14 @@ export const callRoutes: Routes = (app, ctx) => {
     const user = findByName(ctx, me, input.name);
     const isFriend = relation(db, me.id, user.id) === 'friends';
     invite(ctx, call, me, user);
-    if (!isFriend) requestFriend(ctx, me.id, user.id);
-    return { friendRequested: !isFriend, user };
+    if (isFriend) return { friendRequested: false, user };
+    try {
+      requestFriend(ctx, me.id, user.id);
+      return { friendRequested: true, user };
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error;
+      return { friendRequested: false, user }; // Não aceita pedidos de amizade: o convite vai assim mesmo.
+    }
   });
 
   const takeInvite = (id: string, userId: string) => {
@@ -199,7 +196,7 @@ export const callRoutes: Routes = (app, ctx) => {
   app.post('/api/invites/:id/accept', (request) => {
     const me = request.user.id;
     const { call_id } = takeInvite(param(request, 'id'), me);
-    addMember(db, call_id, me);
+    if (memberKind(db, call_id) === 'call') addMember(db, call_id, me);
     hub.pushInvites(me);
     hub.pushRecents(me);
     return details(db, memberCall(db, call_id, me), me);

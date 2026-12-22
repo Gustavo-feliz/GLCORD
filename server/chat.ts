@@ -5,13 +5,14 @@ import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
-import { CHUNK_BYTES, MAX_MESSAGE_CHARS, REACTIONS } from '../shared/constants.ts';
+import { CHUNK_BYTES, MAX_MESSAGE_CHARS, MAX_REACTION_KINDS, nameKey } from '../shared/constants.ts';
 import type { ChatMessage, FileKind, UploadStatus } from '../shared/types.ts';
-import { memberCall } from './calls.ts';
 import { param, parse, toUser, type Ctx, type Routes } from './context.ts';
 import type { Db } from './db.ts';
 import { HttpError } from './errors.ts';
 import { MINUTE } from './limiter.ts';
+import { canTalk } from './dms.ts';
+import { markRead, memberCall, mentionedIn, need } from './rooms.ts';
 import { sniff } from './sniff.ts';
 
 const PAGE = 50;
@@ -28,6 +29,10 @@ interface MessageRow {
   deleted: number;
   name: string;
   avatar: string | null;
+  color: string;
+  status_text: string;
+  edited_at: number | null;
+  pinned: number;
   file_id: string | null;
   file_name: string | null;
   file_size: number | null;
@@ -39,7 +44,7 @@ interface MessageRow {
 }
 
 const SELECT = `
-  SELECT m.id, m.call_id, m.user_id, m.client_id, m.text, m.reply_to, m.created_at, m.deleted, u.name, u.avatar,
+  SELECT m.id, m.call_id, m.user_id, m.client_id, m.text, m.reply_to, m.created_at, m.deleted, m.edited_at, m.pinned, u.name, u.avatar, u.color, u.status_text,
          f.id AS file_id, f.name AS file_name, f.size AS file_size, f.kind AS file_kind,
          ru.name AS reply_author, r.text AS reply_text, rf.name AS reply_file, r.deleted AS reply_deleted
   FROM messages m JOIN users u ON u.id = m.user_id
@@ -57,14 +62,14 @@ function toMessage(db: Db, row: MessageRow): ChatMessage {
   }
   return {
     id: row.id, callId: row.call_id, clientId: row.client_id,
-    author: toUser({ id: row.user_id, name: row.name, avatar: row.avatar }),
+    author: toUser({ ...row, id: row.user_id }),
     text: row.text,
     file: row.file_id ? { id: row.file_id, name: row.file_name!, size: row.file_size!, kind: row.file_kind! } : null,
     replyTo: row.reply_to && row.reply_author
       ? { id: row.reply_to, author: row.reply_author, excerpt: row.reply_deleted ? 'mensagem apagada' : (row.reply_text || row.reply_file || '').slice(0, 120) }
       : null,
     reactions: [...reactions].map(([emoji, users]) => ({ emoji, users })),
-    createdAt: row.created_at, deleted: row.deleted === 1,
+    createdAt: row.created_at, editedAt: row.edited_at, pinned: row.pinned === 1, deleted: row.deleted === 1,
   };
 }
 
@@ -108,6 +113,7 @@ export const chatRoutes: Routes = (app, ctx) => {
     limiter.hit(`message:${me.id}`, 40, MINUTE / 4);
     const input = parse(messageSchema, request.body);
     const text = input.text.trim();
+    if (call.kind === 'dm') canTalk(ctx, call.id, me.id);
     if (!text && !input.fileId) throw new HttpError(400, 'Escreva alguma coisa.');
 
     // Reenvio da mesma mensagem depois de uma queda: devolve a que já existe.
@@ -123,9 +129,42 @@ export const chatRoutes: Routes = (app, ctx) => {
       'INSERT INTO messages (call_id, user_id, client_id, text, file_id, reply_to, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       call.id, me.id, input.clientId, text, input.fileId ?? null, reply, Date.now(),
     );
+    const people = db.all<{ id: string; name: string }>(
+      `SELECT u.id, u.name FROM users u WHERE u.id <> ?2 AND u.id IN (
+         SELECT user_id FROM call_members WHERE call_id = ?1 AND removed = 0
+         UNION SELECT s.user_id FROM server_members s JOIN calls c ON c.server_id = s.server_id WHERE c.id = ?1 AND s.banned = 0)`,
+      call.id, me.id,
+    );
+    const cited = mentionedIn(text, people);
+    for (const userId of cited) db.run('INSERT INTO mentions (message_id, user_id) VALUES (?, ?)', id, userId);
+    markRead(db, call.id, me.id, id);
+    if (call.kind === 'dm') db.run('UPDATE call_members SET hidden = 0, last_used_at = ? WHERE call_id = ?', Date.now(), call.id);
     const message = getMessage(db, id)!;
     hub.toCall(call.id).emit('chat:new', message);
+    hub.announce(call, message, people.map((p) => p.id), new Set(cited));
     return message;
+  });
+
+  app.get('/api/calls/:id/pins', (request) => {
+    const call = memberCall(db, param(request, 'id'), request.user.id);
+    return { messages: db.all<MessageRow>(`${SELECT} WHERE m.call_id = ? AND m.pinned = 1 AND m.deleted = 0 ORDER BY m.id DESC LIMIT 50`, call.id).map((r) => toMessage(db, r)) };
+  });
+
+  app.get('/api/calls/:id/search', (request) => {
+    const call = memberCall(db, param(request, 'id'), request.user.id);
+    limiter.hit(`search:${request.user.id}`, 60, MINUTE);
+    const { q } = parse(z.object({ q: z.string().trim().min(2, 'Digite pelo menos 2 letras.').max(100) }), request.query);
+    // Compara sem acento, então percorre as mensagens da sala. Para um grupo de amigos é instantâneo.
+    const wanted = nameKey(q);
+    const found: MessageRow[] = [];
+    let before = Number.MAX_SAFE_INTEGER;
+    while (found.length < 50) {
+      const rows = db.all<MessageRow>(`${SELECT} WHERE m.call_id = ? AND m.deleted = 0 AND m.id < ? ORDER BY m.id DESC LIMIT 500`, call.id, before);
+      found.push(...rows.filter((r) => nameKey(`${r.text} ${r.file_name ?? ''}`).includes(wanted)));
+      if (rows.length < 500) break;
+      before = rows.at(-1)!.id;
+    }
+    return { messages: found.slice(0, 50).map((r) => toMessage(db, r)) };
   });
 
   const memberMessage = (rawId: string, userId: string) => {
@@ -140,10 +179,14 @@ export const chatRoutes: Routes = (app, ctx) => {
 
   app.delete('/api/messages/:id', async (request) => {
     const row = memberMessage(param(request, 'id'), request.user.id);
-    if (row.user_id !== request.user.id) throw new HttpError(403, 'Você só pode apagar as suas mensagens.');
+    if (row.user_id !== request.user.id) {
+      const { server_id } = memberCall(db, row.call_id, request.user.id);
+      if (!server_id) throw new HttpError(403, 'Você só pode apagar as suas mensagens.');
+      need(db, server_id, request.user.id, 'messages');
+    }
     const file = row.file_id ? db.get<FileRow>('SELECT * FROM files WHERE id = ?', row.file_id) : undefined;
     db.tx(() => {
-      db.run("UPDATE messages SET deleted = 1, text = '', file_id = NULL, reply_to = NULL WHERE id = ?", row.id);
+      db.run("UPDATE messages SET deleted = 1, pinned = 0, text = '', file_id = NULL, reply_to = NULL WHERE id = ?", row.id);
       db.run('DELETE FROM reactions WHERE message_id = ?', row.id);
       if (file) db.run('DELETE FROM files WHERE id = ?', file.id);
     });
@@ -152,10 +195,35 @@ export const chatRoutes: Routes = (app, ctx) => {
     return { ok: true };
   });
 
+  app.patch('/api/messages/:id', (request) => {
+    const row = memberMessage(param(request, 'id'), request.user.id);
+    if (row.user_id !== request.user.id) throw new HttpError(403, 'Você só pode editar as suas mensagens.');
+    limiter.hit(`message:${request.user.id}`, 40, MINUTE / 4);
+    const text = parse(messageSchema.shape.text, (request.body as { text?: string } | null)?.text).trim();
+    if (!text && !row.file_id) throw new HttpError(400, 'Escreva alguma coisa, ou apague a mensagem.');
+    db.run('UPDATE messages SET text = ?, edited_at = ? WHERE id = ?', text, Date.now(), row.id);
+    const message = getMessage(db, row.id)!;
+    hub.toCall(row.call_id).emit('chat:update', message);
+    return message;
+  });
+
+  app.put('/api/messages/:id/pin', (request) => {
+    const row = memberMessage(param(request, 'id'), request.user.id);
+    const { server_id } = memberCall(db, row.call_id, request.user.id);
+    if (server_id) need(db, server_id, request.user.id, 'messages');
+    const { on } = parse(z.object({ on: z.boolean() }), request.body);
+    db.run('UPDATE messages SET pinned = ? WHERE id = ?', on ? 1 : 0, row.id);
+    const message = getMessage(db, row.id)!;
+    hub.toCall(row.call_id).emit('chat:update', message);
+    return message;
+  });
+
   app.put('/api/messages/:id/reactions', (request) => {
     const row = memberMessage(param(request, 'id'), request.user.id);
     limiter.hit(`react:${request.user.id}`, 60, MINUTE);
-    const { emoji, on } = parse(z.object({ emoji: z.enum(REACTIONS), on: z.boolean() }), request.body);
+    const { emoji, on } = parse(z.object({ emoji: z.string().max(24).regex(/^(?:\p{RGI_Emoji})$/v, 'Isso não é um emoji.'), on: z.boolean() }), request.body);
+    const kinds = db.all<{ emoji: string }>('SELECT DISTINCT emoji FROM reactions WHERE message_id = ?', row.id).map((r) => r.emoji);
+    if (on && !kinds.includes(emoji) && kinds.length >= MAX_REACTION_KINDS) throw new HttpError(400, 'Essa mensagem já tem reações demais.');
     if (on) db.run('INSERT OR IGNORE INTO reactions (message_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?)', row.id, request.user.id, emoji, Date.now());
     else db.run('DELETE FROM reactions WHERE message_id = ? AND user_id = ? AND emoji = ?', row.id, request.user.id, emoji);
     const message = getMessage(db, row.id)!;

@@ -12,7 +12,9 @@ import { Db } from './db.ts';
 import { HttpError } from './errors.ts';
 import { Hub, sameOrigin } from './hub.ts';
 import { Limiter } from './limiter.ts';
+import { dmRoutes } from './dms.ts';
 import { peopleRoutes } from './people.ts';
+import { serverRoutes } from './servers.ts';
 
 const PAGE_CSP = [
   "default-src 'self'", "img-src 'self' blob: data:", "media-src 'self' blob:", "style-src 'self' 'unsafe-inline'",
@@ -83,7 +85,7 @@ export async function buildApp(config: Config, logger: boolean | object = false)
       request.user = session.user;
       request.sessionHash = session.tokenHash;
     });
-    for (const routes of [accountRoutes, peopleRoutes, callRoutes, chatRoutes]) routes(secured, ctx);
+    for (const routes of [accountRoutes, peopleRoutes, callRoutes, dmRoutes, serverRoutes, chatRoutes]) routes(secured, ctx);
   });
 
   app.setNotFoundHandler((request, reply) => {

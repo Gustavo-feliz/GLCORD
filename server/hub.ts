@@ -2,13 +2,16 @@ import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { z } from 'zod';
 import { MAX_PEERS } from '../shared/constants.ts';
-import type { ClientEvents, LeaveReason, PeerInfo, PeerState, Presence, PublicUser, ServerEvents } from '../shared/types.ts';
-import { COOKIE, readSession } from './auth.ts';
-import { memberCall, memberIds, pendingInvites, recentCalls, touchCall } from './calls.ts';
+import type { ChatMessage, ClientEvents, LeaveReason, PeerInfo, PeerState, Presence, PublicUser, ServerEvents, ServerInfo, Status } from '../shared/types.ts';
+import { COOKIE, fullMe, readSession, readSettings } from './auth.ts';
+import { pendingInvites, recentCalls, touchCall } from './calls.ts';
 import { findUser, type Ctx } from './context.ts';
 import { HttpError } from './errors.ts';
 import { iceServers } from './ice.ts';
+import { directRooms } from './dms.ts';
 import { friendIds, friendsState } from './people.ts';
+import { markRead, memberCall, memberIds, roomPath, serverMemberIds, unreadOf, type RoomRow } from './rooms.ts';
+import { membersOf, serverInvitesOf, serversOf } from './servers.ts';
 
 interface SocketData {
   user: PublicUser;
@@ -19,6 +22,7 @@ type AppSocket = Socket<ClientEvents, ServerEvents, Record<string, never>, Socke
 
 interface Peer extends PeerInfo {
   callId: string;
+  serverId: string | null;
   socketId: string;
   timer?: NodeJS.Timeout;
 }
@@ -26,6 +30,7 @@ interface Peer extends PeerInfo {
 const idSchema = z.string().min(1).max(64);
 const stateShape = {
   mic: z.boolean(),
+  deaf: z.boolean(),
   cam: z.boolean(),
   screen: z.enum(['text', 'motion']).nullable(),
   speaking: z.boolean(),
@@ -38,6 +43,7 @@ const signalSchema = z.object({ to: idSchema, signal: z.object({ sid: idSchema, 
 
 const userRoom = (id: string) => `user:${id}`;
 const callRoom = (id: string) => `call:${id}`;
+const serverRoom = (id: string) => `server:${id}`;
 const PRESENCE_GRACE_MS = 4000;
 
 /** Tudo o que é ao vivo: quem está online, quem está em qual chamada e os avisos na hora. */
@@ -48,6 +54,7 @@ export class Hub {
   private readonly offlineTimers = new Map<string, NodeJS.Timeout>();
   /** Uma pessoa está em no máximo uma chamada, por um aparelho só. */
   private readonly peers = new Map<string, Peer>();
+  private readonly memberTimers = new Map<string, NodeJS.Timeout>();
 
   attach(ctx: Ctx, server: HttpServer) {
     this.ctx = ctx;
@@ -70,15 +77,34 @@ export class Hub {
 
   async close() {
     for (const peer of this.peers.values()) clearTimeout(peer.timer);
-    for (const timer of this.offlineTimers.values()) clearTimeout(timer);
+    for (const timer of [...this.offlineTimers.values(), ...this.memberTimers.values()]) clearTimeout(timer);
     await this.io.close();
   }
 
   // ── Consultas ────────────────────────────────────────────────────────────
 
-  presenceOf(userId: string): Presence {
-    if (this.peers.has(userId)) return 'in-call';
-    return this.online.has(userId) ? 'online' : 'offline';
+  presenceOf(userId: string): { presence: Presence; inCall: boolean } {
+    const status = this.online.has(userId) ? this.ctx.db.get<{ status: Status }>('SELECT status FROM users WHERE id = ?', userId)?.status : undefined;
+    if (!status || status === 'invisible') return { presence: 'offline', inCall: false };
+    return { presence: status, inCall: this.peers.has(userId) };
+  }
+
+  /** Quem está em cada canal de voz do servidor. */
+  voiceOf(serverId: string): ServerInfo['voice'] {
+    const voice: ServerInfo['voice'] = {};
+    for (const p of this.peers.values()) {
+      if (p.serverId === serverId) (voice[p.callId] ??= []).push({ user: p.user, mic: p.mic, deaf: p.deaf, cam: p.cam, screen: p.screen !== null });
+    }
+    return voice;
+  }
+
+  /** Amigos, conversas e servidores: quem precisa saber quando algo desta pessoa muda. */
+  contactsOf(userId: string): string[] {
+    const talking = this.ctx.db.all<{ id: string }>(
+      `SELECT o.user_id AS id FROM call_members m JOIN calls c ON c.id = m.call_id AND c.kind = 'dm'
+       JOIN call_members o ON o.call_id = c.id AND o.user_id <> m.user_id WHERE m.user_id = ?`, userId,
+    ).map((r) => r.id);
+    return [...new Set([...friendIds(this.ctx.db, userId), ...talking])];
   }
 
   isIn(callId: string, userId: string) {
@@ -99,8 +125,8 @@ export class Hub {
   }
 
   private roster(callId: string): PeerInfo[] {
-    return this.inCall(callId).map(({ peerId, user, mic, cam, screen, speaking, watching, reconnecting }) => ({
-      peerId, user, mic, cam, screen, speaking, watching, reconnecting,
+    return this.inCall(callId).map(({ peerId, user, mic, deaf, cam, screen, speaking, watching, reconnecting }) => ({
+      peerId, user, mic, deaf, cam, screen, speaking, watching, reconnecting,
     }));
   }
 
@@ -126,6 +152,63 @@ export class Hub {
     for (const id of userIds) if (this.isOnline(id)) this.io.to(userRoom(id)).emit('recents', recentCalls(this.ctx, id));
   }
 
+  pushServers(...userIds: string[]) {
+    for (const id of userIds) if (this.isOnline(id)) this.io.to(userRoom(id)).emit('servers', serversOf(this.ctx, id));
+  }
+
+  pushServerInvites(...userIds: string[]) {
+    for (const id of userIds) if (this.isOnline(id)) this.io.to(userRoom(id)).emit('serverInvites', serverInvitesOf(this.ctx, id));
+  }
+
+  pushDms(...userIds: string[]) {
+    for (const id of userIds) if (this.isOnline(id)) this.io.to(userRoom(id)).emit('dms', directRooms(this.ctx, id));
+  }
+
+  /** Junta mudanças próximas em um aviso só. */
+  pushMembers(serverId: string) {
+    if (this.memberTimers.has(serverId)) return;
+    this.memberTimers.set(serverId, setTimeout(() => {
+      this.memberTimers.delete(serverId);
+      this.io.to(serverRoom(serverId)).emit('server:members', { serverId, members: membersOf(this.ctx, serverId) });
+    }, 150));
+  }
+
+  private pushVoice(serverId: string | null) {
+    if (serverId) this.io.to(serverRoom(serverId)).emit('server:voice', { serverId, voice: this.voiceOf(serverId) });
+  }
+
+  enterServer(serverId: string, userId: string) {
+    for (const socket of this.socketsOf(userId)) void socket.join(serverRoom(serverId));
+  }
+
+  leaveServer(serverId: string, userId: string, channelIds: string[]) {
+    for (const socket of this.socketsOf(userId)) {
+      void socket.leave(serverRoom(serverId));
+      for (const id of channelIds) void socket.leave(callRoom(id));
+    }
+    const peer = this.peers.get(userId);
+    if (peer && channelIds.includes(peer.callId)) {
+      this.io.to(peer.socketId).emit('call:out', { callId: peer.callId, reason: 'removed' });
+      this.removePeer(peer);
+    }
+    this.pushServers(userId);
+  }
+
+  /** Avisa todo mundo da sala que chegou mensagem, mesmo quem está olhando outra coisa. */
+  announce(room: RoomRow, message: ChatMessage, userIds: string[], cited: Set<string>) {
+    const server = room.server_id ? this.ctx.db.get<{ name: string }>('SELECT name FROM servers WHERE id = ?', room.server_id) : undefined;
+    const excerpt = (message.text || (message.file ? `enviou ${message.file.name}` : '')).slice(0, 140);
+    for (const id of userIds) {
+      if (!this.isOnline(id)) continue;
+      const title = room.kind === 'dm' ? message.author.name : server ? `${room.name}, em ${server.name}` : (memberCall(this.ctx.db, room.id, id).nickname ?? room.code);
+      this.io.to(userRoom(id)).emit('activity', {
+        room: { id: room.id, kind: room.kind, serverId: room.server_id, title, path: roomPath(room) },
+        message: { id: message.id, author: message.author, excerpt }, mention: cited.has(id),
+      });
+    }
+    if (room.kind === 'dm') this.pushDms(message.author.id, ...userIds);
+  }
+
   inviteDeclined(inviterId: string, by: PublicUser) {
     this.io.to(userRoom(inviterId)).emit('invite:declined', by);
   }
@@ -146,15 +229,23 @@ export class Hub {
       peer.user = user;
       this.pushRoster(peer.callId);
     }
-    this.pushFriends(...friendIds(this.ctx.db, userId));
+    this.io.to(userRoom(userId)).emit('me', fullMe(this.ctx.db, userId));
+    this.pushPresence(userId);
   }
 
   private pushRoster(callId: string) {
     this.toCall(callId).emit('call:roster', { callId, peers: this.roster(callId) });
+    const serverId = this.inCall(callId)[0]?.serverId;
+    if (serverId) this.pushVoice(serverId);
   }
 
   private pushPresence(userId: string) {
-    this.pushFriends(...friendIds(this.ctx.db, userId));
+    const contacts = this.contactsOf(userId);
+    this.pushFriends(...contacts);
+    this.pushDms(...contacts);
+    for (const { server_id } of this.ctx.db.all<{ server_id: string }>('SELECT server_id FROM server_members WHERE user_id = ? AND banned = 0', userId)) {
+      this.pushMembers(server_id);
+    }
   }
 
   private socketsOf(userId: string): AppSocket[] {
@@ -195,8 +286,9 @@ export class Hub {
     this.peers.delete(peer.user.id);
     for (const other of this.inCall(peer.callId)) if (other.watching === peer.peerId) other.watching = null;
     this.pushRoster(peer.callId);
+    this.pushVoice(peer.serverId);
     this.pushPresence(peer.user.id);
-    this.pushRecents(...memberIds(this.ctx.db, peer.callId));
+    if (!peer.serverId) this.pushRecents(...memberIds(this.ctx.db, peer.callId));
   }
 
   private onConnection(socket: AppSocket) {
@@ -209,8 +301,16 @@ export class Hub {
     clearTimeout(this.offlineTimers.get(user.id));
     this.offlineTimers.delete(user.id);
     void socket.join(userRoom(user.id));
+    for (const { server_id } of ctx.db.all<{ server_id: string }>('SELECT server_id FROM server_members WHERE user_id = ? AND banned = 0', user.id)) {
+      void socket.join(serverRoom(server_id));
+    }
     socket.emit('sync', {
-      me: user,
+      me: fullMe(ctx.db, user.id),
+      settings: readSettings(ctx.db, user.id),
+      servers: serversOf(ctx, user.id),
+      serverInvites: serverInvitesOf(ctx, user.id),
+      dms: directRooms(ctx, user.id),
+      unread: unreadOf(ctx.db, user.id),
       friends: friendsState(ctx, user.id),
       invites: pendingInvites(ctx, user.id),
       recents: recentCalls(ctx, user.id),
@@ -240,8 +340,27 @@ export class Hub {
       if (this.peerOf(socket)?.callId !== callId) void socket.leave(callRoom(callId));
     }));
 
-    socket.on('call:join', guard(joinSchema, ({ callId, peerId, state }) => {
+    socket.on('server:open', guard(z.object({ serverId: idSchema }), ({ serverId }) => {
+      if (!serverMemberIds(ctx.db, serverId).includes(user.id)) throw new HttpError(404, 'Esse servidor não existe mais.');
+      return { members: membersOf(ctx, serverId) };
+    }));
+
+    socket.on('read', guard(z.object({ callId: idSchema, id: z.number().int().min(0) }), ({ callId, id }) => {
       memberCall(ctx.db, callId, user.id);
+      markRead(ctx.db, callId, user.id, id);
+      this.io.to(userRoom(user.id)).emit('read', { callId, unread: unreadOf(ctx.db, user.id, callId)[callId] ?? null });
+    }));
+
+    let lastTyping = 0;
+    socket.on('typing', guard(z.object({ callId: idSchema }), ({ callId }) => {
+      if (Date.now() - lastTyping < 1500 || !socket.rooms.has(callRoom(callId))) return;
+      lastTyping = Date.now();
+      socket.to(callRoom(callId)).volatile.emit('typing', { callId, user: socket.data.user });
+    }));
+
+    socket.on('call:join', guard(joinSchema, ({ callId, peerId, state }) => {
+      const room = memberCall(ctx.db, callId, user.id);
+      if (room.kind === 'text') throw new HttpError(400, 'Esse canal é só de texto.');
       const current = this.peers.get(user.id);
       const resumed = current?.peerId === peerId && current.callId === callId;
       if (current && !resumed) {
@@ -252,14 +371,14 @@ export class Hub {
       }
       if (!resumed && this.countIn(callId) >= MAX_PEERS) throw new HttpError(409, `A chamada está cheia. Cabem ${MAX_PEERS} pessoas.`);
       clearTimeout(current?.timer);
-      this.peers.set(user.id, { ...state, callId, peerId, user: socket.data.user, socketId: socket.id, reconnecting: false });
+      this.peers.set(user.id, { ...state, callId, serverId: room.server_id, peerId, user: socket.data.user, socketId: socket.id, reconnecting: false });
       void socket.join(callRoom(callId));
-      touchCall(ctx.db, callId, user.id);
+      if (room.kind === 'call') touchCall(ctx.db, callId, user.id);
       ctx.db.run('DELETE FROM invites WHERE call_id = ? AND to_id = ?', callId, user.id);
       this.pushRoster(callId);
       this.pushPresence(user.id);
       this.pushInvites(user.id);
-      this.pushRecents(...memberIds(ctx.db, callId));
+      if (room.kind === 'call') this.pushRecents(...memberIds(ctx.db, callId));
       return { peers: this.roster(callId), ice: iceServers(ctx.config, user.id) };
     }));
 

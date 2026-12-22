@@ -45,19 +45,25 @@ export function parse<T extends z.ZodType>(schema: T, value: unknown): z.infer<T
 export const param = (request: FastifyRequest, name: string): string =>
   String((request.params as Record<string, string>)[name] ?? '');
 
-interface UserRow {
+export interface UserRow {
   id: string;
   name: string;
   avatar: string | null;
+  color: string;
+  status_text: string;
 }
+
+export const imageUrl = (file: string | null) => (file ? `/api/avatars/${file}` : null);
 
 export const toUser = (row: UserRow): PublicUser => ({
   id: row.id,
   name: row.name,
-  avatar: row.avatar ? `/api/avatars/${row.avatar}` : null,
+  avatar: imageUrl(row.avatar),
+  color: row.color,
+  statusText: row.status_text,
 });
 
 export function findUser(db: Db, id: string): PublicUser | null {
-  const row = db.get<UserRow>('SELECT id, name, avatar FROM users WHERE id = ?', id);
+  const row = db.get<UserRow>('SELECT id, name, avatar, color, status_text FROM users WHERE id = ?', id);
   return row ? toUser(row) : null;
 }

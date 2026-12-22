@@ -12,7 +12,7 @@ beforeAll(async () => {
 });
 afterAll(() => site.stop());
 
-const state = { mic: true, cam: false, screen: null, speaking: false, watching: null };
+const state = { mic: true, deaf: false, cam: false, screen: null, speaking: false, watching: null };
 const newCall = async (who: Client) => (await who.api('POST', '/api/calls', {})).body as { id: string; code: string };
 
 async function upload(who: Client, callId: string, name: string, data: Buffer, part = data.length) {
@@ -247,7 +247,7 @@ test('chat: reenvio não duplica, responder, reagir e apagar', async () => {
   const reply = (await send(ana, call.id, { text: 'resposta', replyTo: first.id })).body;
   expect(reply.replyTo).toMatchObject({ id: first.id, author: 'Ana', excerpt: 'primeira' });
   expect((await ana.api('PUT', `/api/messages/${first.id}/reactions`, { emoji: '🔥', on: true })).body.reactions).toEqual([{ emoji: '🔥', users: [ana.id] }]);
-  expect((await ana.api('PUT', `/api/messages/${first.id}/reactions`, { emoji: '<b>', on: true })).status).toBe(400);
+  expect((await ana.api('PUT', `/api/messages/${first.id}/reactions`, { emoji: 'ab', on: true })).status).toBe(400);
   await ana.api('DELETE', `/api/messages/${first.id}`);
   const list = (await ana.api('GET', `/api/calls/${call.id}/messages`)).body.messages;
   expect(list[0]).toMatchObject({ deleted: true, text: '', reactions: [] });
