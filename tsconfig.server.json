@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ES2023", "lib": ["ES2023"], "module": "NodeNext", "moduleResolution": "NodeNext",
+    "strict": true, "noUnusedLocals": true, "noUnusedParameters": true, "noUncheckedIndexedAccess": true,
+    "rewriteRelativeImportExtensions": true, "outDir": "dist", "rootDir": ".", "skipLibCheck": true, "types": ["node"]
+  },
+  "include": ["server", "shared"]
+}

@@ -1,0 +1,46 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { MAX_UPLOAD_MB } from '../shared/constants.ts';
+
+export interface Config {
+  host: string;
+  port: number;
+  dataDir: string;
+  webDir: string;
+  signupCode: string;
+  maxUploadBytes: number;
+  stunUrls: string[];
+  turnUrls: string[];
+  turnSecret: string;
+  /** Tempo que uma pessoa sem conexão continua na chamada antes de sair. */
+  reconnectGraceMs: number;
+}
+
+const list = (value: string | undefined) => (value ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+
+function positive(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) throw new Error(`${name} precisa ser um número maior que zero. Está "${raw}".`);
+  return value;
+}
+
+export function loadConfig(): Config {
+  if (existsSync('.env')) process.loadEnvFile('.env');
+  const turnUrls = list(process.env.TURN_URLS);
+  const turnSecret = process.env.TURN_SECRET?.trim() ?? '';
+  if (turnUrls.length > 0 && !turnSecret) throw new Error('TURN_URLS está preenchido, mas falta o TURN_SECRET no .env.');
+  return {
+    host: process.env.HOST?.trim() || '0.0.0.0',
+    port: positive('PORT', 3000),
+    dataDir: path.resolve(process.env.DATA_DIR?.trim() || 'data'),
+    webDir: path.resolve('dist/web'),
+    signupCode: process.env.SIGNUP_CODE?.trim() ?? '',
+    maxUploadBytes: Math.floor(positive('MAX_UPLOAD_MB', MAX_UPLOAD_MB) * 1024 * 1024),
+    stunUrls: list(process.env.STUN_URLS ?? 'stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478'),
+    turnUrls,
+    turnSecret,
+    reconnectGraceMs: 30_000,
+  };
+}
