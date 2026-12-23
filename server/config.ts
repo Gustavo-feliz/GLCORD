@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { MAX_UPLOAD_MB } from '../shared/constants.ts';
@@ -12,6 +13,8 @@ export interface Config {
   stunUrls: string[];
   turnUrls: string[];
   turnSecret: string;
+  /** O repetidor de chamadas que roda junto com o site. null = desligado. */
+  relay: { port: number; address: string; secret: string } | null;
   /** Tempo que uma pessoa sem conexão continua na chamada antes de sair. */
   reconnectGraceMs: number;
 }
@@ -24,6 +27,15 @@ function positive(name: string, fallback: number): number {
   const value = Number(raw);
   if (!Number.isFinite(value) || value <= 0) throw new Error(`${name} precisa ser um número maior que zero. Está "${raw}".`);
   return value;
+}
+
+/** No Railway, basta criar o TCP Proxy: o endereço dele chega sozinho por estas variáveis. */
+function relayFromEnv(): Config['relay'] {
+  const { RELAY_PUBLIC, RAILWAY_TCP_PROXY_DOMAIN: domain, RAILWAY_TCP_PROXY_PORT: port, RAILWAY_TCP_APPLICATION_PORT: inner } = process.env;
+  const address = RELAY_PUBLIC?.trim() || (domain && port ? `${domain}:${port}` : '');
+  if (!address) return null;
+  if (!/^(\[[\da-f:]+\]|[\w.-]+):\d+$/i.test(address)) throw new Error(`RELAY_PUBLIC precisa ser endereço:porta. Está "${address}".`);
+  return { address, port: positive('RELAY_PORT', Number(inner) || 3478), secret: randomBytes(24).toString('hex') };
 }
 
 export function loadConfig(): Config {
@@ -41,6 +53,7 @@ export function loadConfig(): Config {
     stunUrls: list(process.env.STUN_URLS ?? 'stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478'),
     turnUrls,
     turnSecret,
+    relay: relayFromEnv(),
     reconnectGraceMs: 30_000,
   };
 }

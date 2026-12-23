@@ -14,6 +14,7 @@ import { Hub, sameOrigin } from './hub.ts';
 import { Limiter } from './limiter.ts';
 import { dmRoutes } from './dms.ts';
 import { peopleRoutes } from './people.ts';
+import { Relay } from './relay.ts';
 import { serverRoutes } from './servers.ts';
 
 const PAGE_CSP = [
@@ -102,6 +103,9 @@ export async function buildApp(config: Config, logger: boolean | object = false)
 
   hub.attach(ctx, app.server);
 
+  const relay = config.relay && new Relay(config.relay.secret);
+  if (relay) await relay.listen(config.relay!.port, config.host);
+
   const clean = () => cleanUploads(ctx).catch((error: unknown) => app.log.error(error));
   void clean();
   db.run('DELETE FROM sessions WHERE expires_at < ?', Date.now());
@@ -111,6 +115,7 @@ export async function buildApp(config: Config, logger: boolean | object = false)
     clearInterval(cleaner);
     limiter.stop();
     await hub.close();
+    await relay?.close();
   });
   app.addHook('onClose', () => db.close());
   return app;

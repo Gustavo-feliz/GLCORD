@@ -5,7 +5,7 @@ try {
   const config = loadConfig();
   const app = await buildApp(config, { level: 'warn' });
   await app.listen({ host: config.host, port: config.port });
-  console.log(`\n  GLCORD no ar: http://localhost:${config.port}\n  Dados em ${config.dataDir}\n  Para desligar: Ctrl+C\n`);
+  console.log(`\n  GLCORD no ar: http://localhost:${config.port}\n  Dados em ${config.dataDir}\n${config.relay ? `  Repetidor de chamadas em ${config.relay.address}\n` : ''}  Para desligar: Ctrl+C\n`);
 
   let closing = false;
   const stop = () => {

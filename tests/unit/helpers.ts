@@ -21,7 +21,7 @@ export class Site {
   async start() {
     this.app = await buildApp({
       host: '127.0.0.1', port: 0, dataDir: this.dataDir, webDir: path.resolve('dist/none'), signupCode: '',
-      maxUploadBytes: 20 * 1024 * 1024, stunUrls: [], turnUrls: [], turnSecret: '', reconnectGraceMs: 400, ...this.overrides,
+      maxUploadBytes: 20 * 1024 * 1024, stunUrls: [], turnUrls: [], turnSecret: '', relay: null, reconnectGraceMs: 400, ...this.overrides,
     });
     await this.app.listen({ port: 0, host: '127.0.0.1' });
     this.url = `http://127.0.0.1:${(this.app.server.address() as AddressInfo).port}`;

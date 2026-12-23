@@ -162,12 +162,42 @@ test('conexão direta bloqueada e sem TURN: diz com quem falhou', async () => {
   await bia.page.getByRole('button', { name: 'Parar de compartilhar' }).click();
 });
 
+const candidates = (p: Person) => p.page.evaluate(async () => {
+  const pc = ((window as any).pcs as RTCPeerConnection[]).find((c) => c.connectionState === 'connected')!;
+  const stats = await pc.getStats();
+  let id = '';
+  stats.forEach((s) => s.type === 'transport' && (id = s.selectedCandidatePairId));
+  const pair = stats.get(id);
+  return [stats.get(pair.localCandidateId).candidateType, stats.get(pair.remoteCandidateId).candidateType] as string[];
+});
+
+test('dois amigos que não se alcançam, um terceiro que alcança os dois: todo mundo se ouve', async () => {
+  // O caso real: Ana fala com todos, mas a internet da Bia e a do Caio não deixam uma chegar na outra.
+  quiet('iptables -D FORWARD -s 10.77.0.0/16 -d 10.77.0.0/16 -j DROP');
+  sh('iptables -I FORWARD -s 10.77.2.0/24 -d 10.77.3.0/24 -j DROP && iptables -I FORWARD -s 10.77.3.0/24 -d 10.77.2.0/24 -j DROP');
+  await server.stop();
+  Object.assign((server as unknown as { env: Record<string, string> }).env, { RELAY_PUBLIC: `${HOST}:3479`, RELAY_PORT: '3479' });
+  await server.start();
+  const [ana, bia, caio] = people as [Person, Person, Person];
+  await gather(people);
+  for (const p of people) for (const o of people) if (p !== o) await linked(p, o.name, 30_000);
+  for (const p of people) await p.hears(2);
+  expect(await bia.page.evaluate(() => (window as any).pcs.filter((c: RTCPeerConnection) => c.connectionState === 'connected').length)).toBe(2);
+  await bia.page.getByRole('button', { name: 'Ligar câmera', exact: true }).click({ timeout: 2000 }).catch(() => {});
+  await caio.plays('[data-peer="Bia"]');
+  await caio.share('Texto nítido');
+  await bia.plays('[data-screen="Caio"]');
+  await ana.plays('[data-screen="Caio"]');
+  await caio.page.getByRole('button', { name: 'Parar de compartilhar' }).click();
+  for (const [a, b] of [[2, 3], [3, 2]]) quiet(`iptables -D FORWARD -s 10.77.${a}.0/24 -d 10.77.${b}.0/24 -j DROP`);
+});
+
 test('conexão direta bloqueada com TURN: conecta pelo servidor, com credencial temporária', async () => {
   turn = spawn('turnserver', ['-n', '--listening-ip', HOST, '--relay-ip', HOST, '-p', '3478', '--use-auth-secret', '--static-auth-secret', 'segredo-do-teste', '-r', 'glcord', '--no-tls', '--no-dtls', '--no-cli', '--log-file', `${dir}/turn.log`, '--simple-log'], { stdio: 'ignore' });
   quiet('iptables -D FORWARD -s 10.77.0.0/16 -d 10.77.0.0/16 -j DROP');
   sh('iptables -I FORWARD -s 10.77.0.0/16 -d 10.77.0.0/16 -j DROP');
   await server.stop();
-  Object.assign((server as unknown as { env: Record<string, string> }).env, { TURN_URLS: `turn:${HOST}:3478?transport=udp`, TURN_SECRET: 'segredo-do-teste' });
+  Object.assign((server as unknown as { env: Record<string, string> }).env, { TURN_URLS: `turn:${HOST}:3478?transport=udp`, TURN_SECRET: 'segredo-do-teste', RELAY_PUBLIC: '' });
   await server.start();
   const [ana, bia] = people as [Person, Person];
   await gather([ana, bia]);
@@ -175,13 +205,6 @@ test('conexão direta bloqueada com TURN: conecta pelo servidor, com credencial 
   await ana.page.getByRole('button', { name: 'Ligar câmera', exact: true }).click({ timeout: 2000 }).catch(() => {});
   await bia.plays('[data-peer="Ana"]');
   await ana.hears(1);
-  const types = await ana.page.evaluate(async () => {
-    const pc = ((window as any).pcs as RTCPeerConnection[]).find((p) => p.connectionState === 'connected')!;
-    const stats = await pc.getStats();
-    let id = '';
-    stats.forEach((s) => s.type === 'transport' && (id = s.selectedCandidatePairId));
-    const pair = stats.get(id);
-    return [stats.get(pair.localCandidateId).candidateType, stats.get(pair.remoteCandidateId).candidateType] as string[];
-  });
+  const types = await candidates(ana);
   expect(types).toContain('relay');
 });
