@@ -43,9 +43,13 @@ export function loadConfig(): Config {
   const turnUrls = list(process.env.TURN_URLS);
   const turnSecret = process.env.TURN_SECRET?.trim() ?? '';
   if (turnUrls.length > 0 && !turnSecret) throw new Error('TURN_URLS está preenchido, mas falta o TURN_SECRET no .env.');
+  const relay = relayFromEnv();
+  let port = positive('PORT', 3000);
+  // Com o TCP Proxy criado, o Railway manda em PORT a porta do proxy, que é a do repetidor. O site fica na 8080, para onde aponta o domínio.
+  if (relay?.port === port) port = port === 8080 ? 3000 : 8080;
   return {
     host: process.env.HOST?.trim() || '0.0.0.0',
-    port: positive('PORT', 3000),
+    port,
     dataDir: path.resolve(process.env.DATA_DIR?.trim() || 'data'),
     webDir: path.resolve('dist/web'),
     signupCode: process.env.SIGNUP_CODE?.trim() ?? '',
@@ -53,7 +57,7 @@ export function loadConfig(): Config {
     stunUrls: list(process.env.STUN_URLS ?? 'stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478'),
     turnUrls,
     turnSecret,
-    relay: relayFromEnv(),
+    relay,
     reconnectGraceMs: 30_000,
   };
 }

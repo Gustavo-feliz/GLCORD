@@ -18,6 +18,6 @@ try {
   process.on('SIGTERM', stop);
 } catch (error) {
   const e = error as NodeJS.ErrnoException;
-  console.error(e.code === 'EADDRINUSE' ? 'Essa porta já está em uso. Feche o outro programa ou troque PORT no .env.' : e);
+  console.error(e.code === 'EADDRINUSE' ? `A porta ${(e as { port?: number }).port ?? ''} já está em uso. Feche o outro programa ou troque PORT no .env.` : e);
   process.exit(1);
 }

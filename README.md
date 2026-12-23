@@ -64,7 +64,7 @@ Bom saber:
 1. Em [railway.com](https://railway.com), crie um projeto com **Deploy from GitHub repo** e escolha este repositório. O `Dockerfile` já é usado sozinho.
 2. Antes de criar contas, adicione um **volume** ao serviço com o caminho `/app/data`. **Sem ele, contas e mensagens somem a cada atualização.**
 3. Em **Settings > Networking**, clique em **Generate Domain**. O endereço já vem com HTTPS.
-4. Ainda em **Networking**, crie um **TCP Proxy** para a porta `3478`. É por ele que a chamada passa quando a rede de alguém bloqueia a conexão direta. O GLCORD acha o endereço sozinho; no registro aparece `Repetidor de chamadas em …`. **Sem isso, algumas pessoas entram na mesma chamada e não se ouvem.**
+4. Ainda em **Networking**, crie um **TCP Proxy** para a porta `3478`. É por ele que a chamada passa quando a rede de alguém bloqueia a conexão direta. O GLCORD acha o endereço sozinho; no registro aparece `Repetidor de chamadas em …` (se não aparecer, faça um novo deploy). O domínio precisa apontar para a porta `8080`. **Sem isso, algumas pessoas entram na mesma chamada e não se ouvem.**
 5. Em **Variables**, se quiser, preencha `SIGNUP_CODE` (só cria conta quem souber o código) e `MAX_UPLOAD_MB` (no plano grátis o disco é pequeno: use `50`).
 
 Cada `git push` no repositório atualiza o site. Deixe **uma réplica só**: quem está online e em chamada fica na memória do servidor.
