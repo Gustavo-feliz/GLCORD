@@ -12,6 +12,12 @@ export const PERMS = { server: 1, channels: 2, members: 4, messages: 8, invite: 
 export const ALL_PERMS = 31;
 export const DEFAULT_PERMS = PERMS.invite;
 
+/** Painel de sons da chamada. */
+export const BOARD = ['palmas', 'buzina', 'tambor', 'grilo', 'vitoria', 'derrota', 'suspense', 'sino'] as const;
+export type BoardSound = (typeof BOARD)[number];
+export const EMOJI_NAME = /^[a-z0-9_]{2,24}$/;
+export const MAX_EMOJIS = 60;
+
 export const COLORS = ['#fa5442', '#f2913d', '#e8c547', '#8fbf5a', '#4fb39a', '#5aa9d6', '#8a8ff0', '#c97fd8', '#ef7fa6', '#b9a58c'];
 export const COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
 

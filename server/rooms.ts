@@ -13,26 +13,37 @@ export interface RoomRow {
   name: string;
   topic: string;
   nickname: string | null;
+  slowmode: number;
+  user_limit: number;
 }
 
 /** A sala, só se a pessoa faz parte dela. É a porta de entrada de toda rota e todo evento. */
 export function memberCall(db: Db, callId: string, userId: string): RoomRow {
   const row = db.get<RoomRow>(
-    `SELECT c.id, c.code, c.owner_id, c.kind, c.server_id, c.name, c.topic, m.nickname
+    `SELECT c.id, c.code, c.owner_id, c.kind, c.server_id, c.name, c.topic, c.slowmode, c.user_limit, m.nickname
      FROM calls c
      LEFT JOIN call_members m ON m.call_id = c.id AND m.user_id = ?2
-     LEFT JOIN server_members s ON s.server_id = c.server_id AND s.user_id = ?2
-     WHERE c.id = ?1 AND CASE WHEN c.server_id IS NULL THEN m.removed = 0 ELSE s.banned = 0 END`, callId, userId,
+     WHERE c.id = ?1 AND EXISTS (SELECT 1 FROM room_people p WHERE p.call_id = ?1 AND p.user_id = ?2)`, callId, userId,
   );
   if (!row) throw new HttpError(404, 'Essa sala não existe mais ou você não faz parte dela.');
   return row;
 }
 
 export const memberIds = (db: Db, callId: string): string[] =>
-  db.all<{ user_id: string }>(
-    `SELECT user_id FROM call_members WHERE call_id = ?1 AND removed = 0
-     UNION SELECT s.user_id FROM server_members s JOIN calls c ON c.server_id = s.server_id WHERE c.id = ?1 AND s.banned = 0`, callId,
-  ).map((r) => r.user_id);
+  db.all<{ user_id: string }>('SELECT user_id FROM room_people WHERE call_id = ?', callId).map((r) => r.user_id);
+
+/** Está de castigo neste servidor? Quem está só lê e ouve quem já estava ouvindo. */
+export function needFree(db: Db, serverId: string | null, userId: string) {
+  if (!serverId) return;
+  const until = db.get<{ timeout_until: number }>('SELECT timeout_until FROM server_members WHERE server_id = ? AND user_id = ?', serverId, userId)?.timeout_until ?? 0;
+  if (until > Date.now()) throw new HttpError(403, `Você está de castigo neste servidor até ${new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo' }).format(until)}.`);
+}
+
+/** Registro de quem mexeu no servidor. Guarda os últimos 500. */
+export function logAction(db: Db, serverId: string, userId: string, text: string) {
+  db.run('INSERT INTO audit (server_id, user_id, text, created_at) VALUES (?, ?, ?, ?)', serverId, userId, text.slice(0, 200), Date.now());
+  db.run('DELETE FROM audit WHERE server_id = ?1 AND id <= (SELECT id FROM audit WHERE server_id = ?1 ORDER BY id DESC LIMIT 1 OFFSET 500)', serverId);
+}
 
 export const serverMemberIds = (db: Db, serverId: string): string[] =>
   db.all<{ user_id: string }>('SELECT user_id FROM server_members WHERE server_id = ? AND banned = 0', serverId).map((r) => r.user_id);
@@ -74,22 +85,19 @@ export function startReading(db: Db, callId: string, userId: string) {
 
 export function unreadOf(db: Db, userId: string, callId?: string): Record<string, Unread> {
   const rows = db.all<{ call_id: string; count: number; mentions: number }>(
-    `WITH mine AS (
-       SELECT call_id FROM call_members WHERE user_id = ?1 AND removed = 0
-       UNION SELECT c.id FROM calls c JOIN server_members s ON s.server_id = c.server_id WHERE s.user_id = ?1 AND s.banned = 0
-     )
+    `WITH mine AS (SELECT call_id FROM room_people WHERE user_id = ?1)
      SELECT m.call_id, COUNT(*) AS count, COUNT(x.user_id) AS mentions
      FROM messages m JOIN mine ON mine.call_id = m.call_id
      LEFT JOIN reads r ON r.call_id = m.call_id AND r.user_id = ?1
      LEFT JOIN mentions x ON x.message_id = m.id AND x.user_id = ?1
-     WHERE m.id > COALESCE(r.last_id, 0) AND m.user_id <> ?1 AND m.deleted = 0 AND (?2 IS NULL OR m.call_id = ?2)
+     WHERE m.id > COALESCE(r.last_id, 0) AND m.user_id <> ?1 AND m.deleted = 0 AND m.system = '' AND (?2 IS NULL OR m.call_id = ?2)
      GROUP BY m.call_id`, userId, callId ?? null,
   );
   return Object.fromEntries(rows.map((r) => [r.call_id, { count: r.count, mentions: r.mentions }]));
 }
 
 /** Quem foi citado com @Nome ou @todos. Compara sem acento e sem maiúsculas. */
-export function mentionedIn(text: string, people: { id: string; name: string }[]): string[] {
+export function mentionedIn(text: string, people: { id: string; name: string; nickname?: string | null }[]): string[] {
   if (!text.includes('@')) return [];
   const flat = nameKey(text);
   const cited = (name: string) => {
@@ -100,5 +108,5 @@ export function mentionedIn(text: string, people: { id: string; name: string }[]
     return false;
   };
   if (cited('todos')) return people.map((p) => p.id);
-  return people.filter((p) => cited(p.name)).map((p) => p.id);
+  return people.filter((p) => cited(p.name) || (p.nickname && cited(p.nickname))).map((p) => p.id);
 }

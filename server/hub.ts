@@ -1,7 +1,7 @@
 import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { z } from 'zod';
-import { MAX_PEERS } from '../shared/constants.ts';
+import { BOARD, MAX_PEERS, PERMS } from '../shared/constants.ts';
 import type { ChatMessage, ClientEvents, LeaveReason, PeerInfo, PeerState, Presence, PublicUser, ServerEvents, ServerInfo, Status } from '../shared/types.ts';
 import { COOKIE, fullMe, readSession, readSettings } from './auth.ts';
 import { pendingInvites, recentCalls, touchCall } from './calls.ts';
@@ -10,7 +10,7 @@ import { HttpError } from './errors.ts';
 import { iceServers } from './ice.ts';
 import { directRooms } from './dms.ts';
 import { friendIds, friendsState } from './people.ts';
-import { markRead, memberCall, memberIds, roomPath, serverMemberIds, unreadOf, type RoomRow } from './rooms.ts';
+import { markRead, memberCall, memberIds, needFree, permsOf, roomPath, serverMemberIds, unreadOf, type RoomRow } from './rooms.ts';
 import { membersOf, serverInvitesOf, serversOf } from './servers.ts';
 
 interface SocketData {
@@ -40,6 +40,11 @@ const stateSchema = z.object(stateShape);
 const partialStateSchema = z.object(stateShape).partial();
 const joinSchema = z.object({ callId: idSchema, peerId: idSchema, state: stateSchema });
 const signalSchema = z.object({ to: idSchema, signal: z.object({ sid: idSchema, rsid: idSchema.nullable() }).loose() });
+
+const funSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('sound'), value: z.enum(BOARD) }),
+  z.object({ kind: z.literal('emoji'), value: z.string().max(24).regex(/^(?:\p{RGI_Emoji})$/v) }),
+]);
 
 const userRoom = (id: string) => `user:${id}`;
 const callRoom = (id: string) => `call:${id}`;
@@ -90,12 +95,19 @@ export class Hub {
   }
 
   /** Quem está em cada canal de voz do servidor. */
-  voiceOf(serverId: string): ServerInfo['voice'] {
+  voiceOf(serverId: string, viewer: string): ServerInfo['voice'] {
     const voice: ServerInfo['voice'] = {};
+    const seen = new Map<string, boolean>();
     for (const p of this.peers.values()) {
-      if (p.serverId === serverId) (voice[p.callId] ??= []).push({ user: p.user, mic: p.mic, deaf: p.deaf, cam: p.cam, screen: p.screen !== null });
+      if (p.serverId !== serverId) continue;
+      if (!seen.has(p.callId)) seen.set(p.callId, this.canSee(p.callId, viewer));
+      if (seen.get(p.callId)) (voice[p.callId] ??= []).push({ user: p.user, mic: p.mic, deaf: p.deaf, cam: p.cam, screen: p.screen !== null });
     }
     return voice;
+  }
+
+  private canSee(callId: string, userId: string) {
+    return this.ctx.db.get('SELECT 1 FROM room_people WHERE call_id = ? AND user_id = ?', callId, userId) !== undefined;
   }
 
   /** Amigos, conversas e servidores: quem precisa saber quando algo desta pessoa muda. */
@@ -174,7 +186,38 @@ export class Hub {
   }
 
   private pushVoice(serverId: string | null) {
-    if (serverId) this.io.to(serverRoom(serverId)).emit('server:voice', { serverId, voice: this.voiceOf(serverId) });
+    if (!serverId) return;
+    for (const id of serverMemberIds(this.ctx.db, serverId)) {
+      if (this.isOnline(id)) this.io.to(userRoom(id)).emit('server:voice', { serverId, voice: this.voiceOf(serverId, id) });
+    }
+  }
+
+  /** Um canal ficou privado ou um cargo mudou: quem perdeu o acesso sai na hora. */
+  checkAccess(serverId: string) {
+    const locked = this.ctx.db.all<{ id: string }>('SELECT id FROM calls WHERE server_id = ? AND locked = 1', serverId);
+    for (const { id } of locked) {
+      const allowed = new Set(memberIds(this.ctx.db, id));
+      const out = new Set<string>();
+      for (const socket of this.io.sockets.sockets.values()) {
+        if (socket.rooms.has(callRoom(id)) && !allowed.has(socket.data.user.id)) out.add(socket.data.user.id);
+      }
+      if (out.size) this.expel(id, [...out], 'removed');
+    }
+  }
+
+  pullFromVoice(serverId: string, userId: string): boolean {
+    const peer = this.peers.get(userId);
+    if (peer?.serverId !== serverId) return false;
+    this.io.to(peer.socketId).emit('call:out', { callId: peer.callId, reason: 'removed' });
+    this.removePeer(peer);
+    return true;
+  }
+
+  moveVoice(serverId: string, userId: string, to: string): boolean {
+    const peer = this.peers.get(userId);
+    if (peer?.serverId !== serverId) return false;
+    this.io.to(peer.socketId).emit('call:move', { callId: to });
+    return true;
   }
 
   enterServer(serverId: string, userId: string) {
@@ -361,6 +404,7 @@ export class Hub {
     socket.on('call:join', guard(joinSchema, ({ callId, peerId, state }) => {
       const room = memberCall(ctx.db, callId, user.id);
       if (room.kind === 'text') throw new HttpError(400, 'Esse canal é só de texto.');
+      needFree(ctx.db, room.server_id, user.id);
       const current = this.peers.get(user.id);
       const resumed = current?.peerId === peerId && current.callId === callId;
       if (current && !resumed) {
@@ -370,6 +414,9 @@ export class Hub {
         this.removePeer(current);
       }
       if (!resumed && this.countIn(callId) >= MAX_PEERS) throw new HttpError(409, `A chamada está cheia. Cabem ${MAX_PEERS} pessoas.`);
+      if (!resumed && room.user_limit && this.countIn(callId) >= room.user_limit && !(permsOf(ctx.db, room.server_id!, user.id) & PERMS.channels)) {
+        throw new HttpError(409, `Esse canal está cheio. Cabem ${room.user_limit}.`);
+      }
       clearTimeout(current?.timer);
       this.peers.set(user.id, { ...state, callId, serverId: room.server_id, peerId, user: socket.data.user, socketId: socket.id, reconnecting: false });
       void socket.join(callRoom(callId));
@@ -397,6 +444,14 @@ export class Hub {
       } else {
         this.pushRoster(peer.callId);
       }
+    }));
+
+    let lastFun = 0;
+    socket.on('call:fun', guard(funSchema, ({ kind, value }) => {
+      const peer = this.peerOf(socket);
+      if (!peer || Date.now() - lastFun < (kind === 'sound' ? 1200 : 250)) return;
+      lastFun = Date.now();
+      this.toCall(peer.callId).volatile.emit('call:fun', { callId: peer.callId, peerId: peer.peerId, kind, value });
     }));
 
     socket.on('signal', guard(signalSchema, ({ to, signal }) => {

@@ -42,6 +42,26 @@ export interface Channel {
   name: string;
   topic: string;
   section: string;
+  /** Segundos entre uma mensagem e outra da mesma pessoa. 0 = sem limite. */
+  slowmode: number;
+  /** Quantas pessoas cabem no canal de voz. 0 = o máximo do site. */
+  userLimit: number;
+  /** Privado: só entra quem tem um dos cargos escolhidos. */
+  locked: boolean;
+  roleIds: string[];
+}
+
+export interface CustomEmoji {
+  id: string;
+  name: string;
+  url: string;
+}
+
+export interface AuditEntry {
+  id: number;
+  user: PublicUser | null;
+  text: string;
+  createdAt: number;
 }
 
 export interface Role {
@@ -71,6 +91,9 @@ export interface ServerInfo {
   /** Soma das permissões que EU tenho aqui. */
   perms: number;
   notify: NotifyLevel;
+  /** Canal que avisa quando alguém entra. */
+  welcome: string | null;
+  emojis: CustomEmoji[];
   channels: Channel[];
   roles: Role[];
   voice: Record<string, VoicePerson[]>;
@@ -81,6 +104,9 @@ export interface ServerMember {
   presence: Presence;
   inCall: boolean;
   roleIds: string[];
+  nickname: string;
+  /** De castigo até quando. 0 = livre. */
+  timeoutUntil: number;
   joinedAt: number;
 }
 
@@ -191,6 +217,8 @@ export interface ChatMessage {
   createdAt: number;
   editedAt: number | null;
   pinned: boolean;
+  /** "join" = aviso de que a pessoa entrou no servidor. */
+  system: '' | 'join';
   deleted: boolean;
 }
 
@@ -260,6 +288,9 @@ export interface ServerEvents {
   'call:roster': (data: { callId: string; peers: PeerInfo[] }) => void;
   'call:speaking': (data: { callId: string; peerId: string; speaking: boolean }) => void;
   'call:out': (data: { callId: string; reason: LeaveReason }) => void;
+  /** Quem cuida do servidor levou esta pessoa para outro canal de voz. */
+  'call:move': (data: { callId: string }) => void;
+  'call:fun': (data: { callId: string; peerId: string; kind: 'sound' | 'emoji'; value: string }) => void;
   'call:code': (data: { callId: string; code: string }) => void;
   'chat:new': (message: ChatMessage) => void;
   'chat:update': (message: ChatMessage) => void;
@@ -277,6 +308,7 @@ export interface ClientEvents {
   'server:open': (data: { serverId: string }, ack: Ack<{ members: ServerMember[] }>) => void;
   read: (data: { callId: string; id: number }) => void;
   typing: (data: { callId: string }) => void;
+  'call:fun': (data: { kind: 'sound' | 'emoji'; value: string }) => void;
   'call:state': (state: Partial<PeerState>) => void;
   signal: (data: { to: string; signal: Signal }) => void;
 }

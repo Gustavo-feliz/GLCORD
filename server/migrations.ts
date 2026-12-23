@@ -193,4 +193,51 @@ export const migrations: string[] = [
   INSERT INTO reads (call_id, user_id, last_id)
     SELECT m.call_id, m.user_id, COALESCE((SELECT MAX(id) FROM messages WHERE call_id = m.call_id), 0) FROM call_members m;
   `,
+  `
+  ALTER TABLE calls ADD COLUMN slowmode INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE calls ADD COLUMN user_limit INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE calls ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE server_members ADD COLUMN nickname TEXT NOT NULL DEFAULT '';
+  ALTER TABLE server_members ADD COLUMN timeout_until INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE messages ADD COLUMN system TEXT NOT NULL DEFAULT '';
+  ALTER TABLE servers ADD COLUMN welcome TEXT;
+  UPDATE servers SET welcome = (SELECT id FROM calls WHERE server_id = servers.id AND kind = 'text' ORDER BY position LIMIT 1);
+
+  CREATE TABLE channel_roles (
+    channel_id TEXT NOT NULL REFERENCES calls(id) ON DELETE CASCADE,
+    role_id TEXT NOT NULL REFERENCES roles(id) ON DELETE CASCADE,
+    PRIMARY KEY (channel_id, role_id)
+  ) STRICT;
+
+  CREATE TABLE emojis (
+    id TEXT PRIMARY KEY,
+    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    image TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (server_id, name)
+  ) STRICT;
+
+  CREATE TABLE audit (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    text TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX audit_server ON audit(server_id, id);
+
+  -- Quem pode ver cada sala. Canal privado: só o dono, quem cuida dos canais e os cargos escolhidos.
+  CREATE VIEW room_people AS
+    SELECT m.call_id, m.user_id FROM call_members m JOIN calls c ON c.id = m.call_id AND c.server_id IS NULL WHERE m.removed = 0
+    UNION ALL
+    SELECT c.id AS call_id, s.user_id FROM calls c
+    JOIN server_members s ON s.server_id = c.server_id AND s.banned = 0
+    JOIN servers v ON v.id = c.server_id
+    WHERE c.locked = 0 OR v.owner_id = s.user_id OR EXISTS (
+      SELECT 1 FROM member_roles mr JOIN roles r ON r.id = mr.role_id
+      WHERE mr.server_id = c.server_id AND mr.user_id = s.user_id
+        AND ((r.perms & 2) <> 0 OR EXISTS (SELECT 1 FROM channel_roles cr WHERE cr.channel_id = c.id AND cr.role_id = r.id))
+    );
+  `,
 ];
