@@ -28,6 +28,8 @@ interface AppState {
   typing: Record<string, { user: PublicUser; until: number }[]>;
   /** Janelas abertas por cima de tudo. */
   panel: Panel | null;
+  /** Há uma versão mais nova do site do que a desta aba. */
+  outdated: string | null;
   /** Pedidos que chegaram com a página aberta e ainda não foram respondidos. */
   freshRequests: string[];
   toasts: Toast[];
@@ -51,7 +53,7 @@ const empty = {
 };
 
 export const app = createStore<AppState>({
-  status: 'loading', config: { signupCodeRequired: false, maxUploadMb: 500, musicSearch: false }, toasts: [], confirm: null, ask: null, ...empty,
+  status: 'loading', config: { signupCodeRequired: false, maxUploadMb: 500, musicSearch: false }, outdated: null, toasts: [], confirm: null, ask: null, ...empty,
 });
 
 export const socket: Socket<ServerEvents, ClientEvents> = io({
@@ -111,7 +113,9 @@ addEventListener('online', () => {
   if (app.get().status === 'in' && !socket.connected) socket.disconnect().connect();
 });
 
-socket.on('sync', ({ settings: saved, ...state }) => {
+socket.on('sync', ({ settings: saved, version, ...state }) => {
+  const mine = document.querySelector<HTMLScriptElement>('script[type=module][src]');
+  if (import.meta.env.PROD && version && mine && !mine.src.endsWith(version)) app.set({ outdated: version });
   const first = !app.get().synced;
   const hadInvites = first ? state.invites.map((i) => i.id) : app.get().invites.map((i) => i.id);
   app.set({ ...state, synced: true });

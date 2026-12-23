@@ -4,6 +4,7 @@ import { call } from '../call/engine.ts';
 import { dj, isMusicFile, MUSIC, music, musicVolume } from '../call/music.ts';
 import { errorText } from '../lib/api.ts';
 import { app, openPanel, toast } from '../lib/app.ts';
+import { device } from '../lib/settings.ts';
 import { useStore } from '../lib/store.ts';
 import { Close, Music as Note, Next, Pause, Play, Plus, Repeat, Shuffle, Sound, Stop } from '../ui/icons.tsx';
 import { ActionButton, Dialog, Terminal } from '../ui/parts.tsx';
@@ -27,11 +28,28 @@ function PlayButton({ state, className }: { state: MusicState; className: string
 }
 const NextButton = ({ className }: { className: string }) => <button type="button" className={className} aria-label="Pular música" title="Pular para todos" onClick={() => dj.act({ do: 'next' })}><Next className="size-[18px]" /></button>;
 
+/** Aviso no alto da chamada. Um botão pequeno no quadro passava despercebido. */
+export function MusicAlert({ className }: { className: string }) {
+  const { state, off, blocked, stuck, time } = useStore(music, (s) => s);
+  const track = state?.queue[0];
+  if (!track || off || !(blocked || stuck)) return null;
+  const again = stuck === 'again' && track.kind === 'youtube';
+  return (
+    <p className={`${className} flex-wrap`}>
+      <span className="min-w-52 flex-1">{again ? 'O YouTube não abre neste navegador. Desligue o bloqueador de anúncios para este site e tente de novo, ou ouça direto no YouTube.' : `${track.by.name} colocou ${track.title}, mas a música não começou para você. Se aparecer um anúncio no vídeo, espere ele acabar.`}</span>
+      <span className="flex gap-2">
+        {again && <a className="btn btn-sm" target="_blank" rel="noreferrer" href={`https://youtu.be/${track.videoId}?t=${Math.floor(time)}`}>Abrir no YouTube</a>}
+        <button type="button" className="btn btn-main btn-sm" onClick={dj.unblock}><Sound className="size-4" />{again ? 'Tentar de novo' : 'Ouvir a música'}</button>
+      </span>
+    </p>
+  );
+}
+
 /** O navegador barrou o som, ou a própria pessoa desligou. */
 function Silent() {
-  const { off, blocked } = useStore(music, (s) => s);
+  const { off, blocked, stuck } = useStore(music, (s) => s);
   if (off) return <button type="button" className="btn btn-sm" onClick={() => dj.setOff(false)}><Sound className="size-4" />Voltar a ouvir</button>;
-  if (blocked) return <button type="button" className="btn btn-main btn-sm" onClick={dj.unblock}><Sound className="size-4" />Ativar música</button>;
+  if (blocked || stuck) return <button type="button" className="btn btn-main btn-sm" onClick={dj.unblock}><Sound className="size-4" />Ativar música</button>;
   return null;
 }
 
@@ -174,6 +192,7 @@ export function MusicPanel() {
   const state = useMusic();
   const off = useStore(music, (s) => s.off);
   const volumes = useStore(call, (s) => s.volumes);
+  const speaker = useStore(device, (s) => s.speakerId);
   const active = useStore(call, (s) => s.phase === 'in');
   useEffect(() => {
     if (!active) openPanel(null);
@@ -196,6 +215,7 @@ export function MusicPanel() {
           </div>
           <div className="mt-2 border-t border-linha pt-3">
             {off ? <button type="button" className="btn w-full" onClick={() => dj.setOff(false)}>Voltar a ouvir</button> : <>
+              {track.kind === 'youtube' && speaker && <p className="mb-3 text-sm text-suave">A música do YouTube sai na caixa padrão do computador, não na que você escolheu em Voz e vídeo. Para ouvir no mesmo fone, deixe ele como padrão no sistema.</p>}
               <Volume id={MUSIC} label="Volume, só para você" value={musicVolume(volumes)} />
               <button type="button" className="link text-sm" onClick={() => dj.setOff(true)}>Parar só para mim</button>
             </>}

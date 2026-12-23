@@ -22,10 +22,12 @@ interface Music {
   off: boolean;
   /** O navegador só deixa tocar depois de um clique. */
   blocked: boolean;
+  /** Deveria estar tocando e não saiu do lugar. 'again' = nem depois de a pessoa clicar. */
+  stuck: false | 'yes' | 'again';
   /** Onde o player do YouTube cabe agora. */
   place: 'stage' | 'dock';
 }
-const quiet: Music = { state: null, at: 0, time: 0, duration: 0, off: false, blocked: false, place: 'stage' };
+const quiet: Music = { state: null, at: 0, time: 0, duration: 0, off: false, blocked: false, stuck: false, place: 'stage' };
 export const music = createStore<Music>(quiet);
 export const currentTrack = () => music.get().state?.queue[0] ?? null;
 
@@ -50,6 +52,10 @@ interface Player {
   pause(): void;
   seek(to: number): void;
   volume(value: number): void;
+  /** Diz que está tocando mesmo com o tempo parado: é um anúncio na frente. */
+  ad(): boolean;
+  /** Em que pé está, para o registro do servidor quando algo não toca. */
+  why(): string;
   close(): void;
 }
 let player: Player | null = null;
@@ -63,7 +69,7 @@ function filePlayer(track: Track): Player {
   el.dataset.musica = track.title;
   document.body.append(el);
   el.onended = () => act({ do: 'ended', id: track.id });
-  el.onerror = () => failed(track);
+  el.onerror = () => failed(track, `arquivo ${el.error?.code}`);
   // Só dá para pular para o meio depois de saber o tamanho.
   el.onloadedmetadata = () => sync(true);
   return {
@@ -81,6 +87,8 @@ function filePlayer(track: Track): Player {
       const { speakerId } = device.get();
       if (canChooseSpeaker && el.sinkId !== speakerId) el.setSinkId(speakerId).catch(() => {}); // A caixa escolhida saiu: fica na padrão.
     },
+    ad: () => false,
+    why: () => `arquivo ${el.networkState}/${el.readyState}`,
     close: () => {
       el.onended = el.onerror = el.onloadedmetadata = null;
       el.pause();
@@ -91,28 +99,6 @@ function filePlayer(track: Track): Player {
   };
 }
 
-interface YT {
-  Player: new (el: HTMLIFrameElement, options: { events: Record<string, (e: { data: number }) => void> }) => {
-    playVideo(): void; pauseVideo(): void; seekTo(s: number, ahead: boolean): void; setVolume(v: number): void; mute(): void; unMute(): void;
-    getCurrentTime(): number; getDuration(): number; getPlayerState(): number; destroy(): void;
-  };
-}
-let youtube: Promise<YT> | null = null;
-function loadYoutube(): Promise<YT> {
-  return (youtube ??= new Promise<YT>((resolve, reject) => {
-    const w = window as unknown as { YT?: YT; onYouTubeIframeAPIReady?: () => void };
-    w.onYouTubeIframeAPIReady = () => resolve(w.YT!);
-    const script = document.createElement('script');
-    script.src = 'https://www.youtube.com/iframe_api';
-    script.onerror = () => {
-      youtube = null;
-      script.remove();
-      reject(new Error('bloqueado'));
-    };
-    document.head.append(script);
-  }));
-}
-
 /** A moldura fixa do player. Mudar um iframe de lugar no documento o recarrega, então quem se move é ela. */
 const frame = document.createElement('div');
 frame.className = 'musica-moldura';
@@ -121,75 +107,105 @@ frame.hidden = true;
 export const placeFrame = (home: HTMLElement | null) => void home?.append(frame);
 
 const [ENDED, PLAYING, PAUSED, BUFFERING] = [0, 1, 2, 3];
-function youtubePlayer(track: Track): Player {
+interface Info {
+  currentTime?: number;
+  duration?: number;
+  playerState?: number;
+  muted?: boolean;
+  volume?: number;
+}
+/**
+ * Conversa direto com o player oficial por postMessage, que é o que o script do YouTube faz por baixo.
+ * Sem esse script, um bloqueador a menos no caminho e nenhum código de fora rodando nesta página.
+ */
+function youtubePlayer(track: Track, retry: boolean): Player {
   const iframe = document.createElement('iframe');
-  const query = new URLSearchParams({ enablejsapi: '1', origin: location.origin, autoplay: music.get().state?.playing ? '1' : '0', start: String(Math.floor(target())), controls: '0', disablekb: '1', playsinline: '1', rel: '0', hl: 'pt-BR' });
-  iframe.src = `https://www.youtube-nocookie.com/embed/${track.videoId}?${query}`;
+  // Na segunda tentativa: o endereço comum, onde vale o login da pessoa, e com os botões do próprio YouTube.
+  const host = retry ? 'https://www.youtube.com' : 'https://www.youtube-nocookie.com';
+  const query = new URLSearchParams({ enablejsapi: '1', origin: location.origin, autoplay: music.get().state?.playing ? '1' : '0', start: String(Math.floor(target())), controls: retry ? '1' : '0', disablekb: '1', playsinline: '1', rel: '0', hl: 'pt-BR' });
+  iframe.src = `${host}/embed/${track.videoId}?${query}`;
   iframe.allow = 'autoplay; encrypted-media; fullscreen';
   // Sem dizer de que site vem, o YouTube recusa o player.
   iframe.referrerPolicy = 'strict-origin-when-cross-origin';
   iframe.title = `YouTube: ${track.title}`;
+
+  const info: Info = {};
+  let heardAt = 0;
+  let ready = false;
+  let level = 1;
+  const send = (message: object) => iframe.contentWindow?.postMessage(JSON.stringify({ id: track.id, channel: 'widget', ...message }), host);
+  const command = (func: string, ...args: unknown[]) => ready && send({ event: 'command', func, args });
+  const knock = setInterval(() => (ready ? clearInterval(knock) : send({ event: 'listening' })), 250);
+  const listen = (e: MessageEvent) => {
+    if (e.source !== iframe.contentWindow || e.origin !== host || typeof e.data !== 'string') return;
+    let data: { event?: string; info?: unknown };
+    try {
+      data = JSON.parse(e.data) as typeof data;
+    } catch {
+      return; // Recado que não é do player.
+    }
+    if (data.info && typeof data.info === 'object') {
+      for (const key of ['currentTime', 'duration', 'playerState', 'muted', 'volume'] as const) if (key in data.info) info[key] = (data.info as Info)[key] as never;
+      if ('currentTime' in data.info) heardAt = Date.now();
+    }
+    if (data.event === 'onReady') {
+      ready = true;
+      for (const name of ['onStateChange', 'onError', 'onAutoplayBlocked']) command('addEventListener', name);
+      applyVolume();
+      sync(true);
+    } else if (data.event === 'onStateChange') {
+      info.playerState = Number(data.info);
+      heardAt = Date.now();
+      if (info.playerState === ENDED) act({ do: 'ended', id: track.id });
+      sync();
+    } else if (data.event === 'onError') failed(track, `youtube ${String(data.info)}`);
+    else if (data.event === 'onAutoplayBlocked') music.set({ blocked: true });
+  };
+  addEventListener('message', listen);
   frame.replaceChildren(iframe);
   frame.hidden = false;
-  let yt: InstanceType<YT['Player']> | null = null;
-  let level = -1;
-  let closed = false;
-  loadYoutube().then(({ Player: Make }) => {
-    if (closed) return;
-    const made = new Make(iframe, {
-      events: {
-        onReady: () => {
-          if (closed) return;
-          yt = made;
-          level = -1;
-          sync(true);
-        },
-        onStateChange: ({ data }) => {
-          if (closed) return;
-          if (data === ENDED) act({ do: 'ended', id: track.id });
-          if (data === PLAYING) music.set({ blocked: false });
-          sync();
-        },
-        onError: () => !closed && failed(track),
-        onAutoplayBlocked: () => !closed && music.set({ blocked: true }),
-      },
-    });
-  }, () => {
-    if (closed) return;
-    toast('O player do YouTube não abriu. Um bloqueador de anúncios pode estar barrando.');
-    act({ do: 'failed', id: track.id });
-  });
-  const status = () => yt?.getPlayerState() ?? -1;
+
+  const status = () => info.playerState ?? -1;
   return {
     track,
-    time: () => yt?.getCurrentTime() ?? 0,
-    duration: () => yt?.getDuration() ?? 0,
-    busy: () => !yt || status() === BUFFERING || status() === -1,
+    // O player avisa o tempo algumas vezes por segundo: completa o que falta com o relógio.
+    time: () => (info.currentTime ?? 0) + (status() === PLAYING ? Math.min(2, (Date.now() - heardAt) / 1000) : 0),
+    duration: () => info.duration ?? 0,
+    busy: () => !ready || status() === BUFFERING || status() === -1,
     playing: () => status() === PLAYING || status() === BUFFERING,
-    play: () => yt?.playVideo(),
-    pause: () => status() !== PAUSED && yt?.pauseVideo(),
-    seek: (to) => yt?.seekTo(to, true),
+    play: () => command('playVideo'),
+    pause: () => status() !== PAUSED && command('pauseVideo'),
+    seek: (to) => command('seekTo', to, true),
     volume: (value) => {
-      const next = Math.round(value * 100);
-      if (!yt || next === level) return;
-      level = next;
-      if (next === 0) yt.mute();
-      else (yt.unMute(), yt.setVolume(next));
+      level = Math.round(value * 100);
+      // Compara com o que o player diz, não com o último pedido: ele guarda um volume próprio e às vezes volta a ele.
+      if (level === 0 ? info.muted === false : info.muted !== false) command(level === 0 ? 'mute' : 'unMute');
+      if (level > 0 && info.volume !== level) command('setVolume', level);
     },
+    ad: () => status() === PLAYING,
+    why: () => (!ready ? 'o player não abriu' : `estado ${status()}`),
     close: () => {
-      closed = true;
+      clearInterval(knock);
+      removeEventListener('message', listen);
       frame.hidden = true;
       frame.replaceChildren();
     },
   };
 }
 
-function failed(track: Track) {
+function failed(track: Track, why: string) {
   toast(`Não consegui tocar ${track.title} aqui.`);
+  act({ do: 'stuck', id: track.id, why });
   act({ do: 'failed', id: track.id });
 }
 
 // ── Manter todo mundo junto ─────────────────────────────────────────────────
+
+/** Quanto o pulo costuma atrasar neste aparelho. Internet lenta: mira mais à frente, em vez de pular de novo e de novo. */
+let lead = 0;
+let retried: string | null = null;
+let moved = { time: -1, at: 0 };
+let nudged = 0;
 
 /** Põe o player no ponto da chamada. `now` ignora a folga entre um ajuste e outro. */
 function sync(now = false) {
@@ -198,27 +214,57 @@ function sync(now = false) {
   if (player && player.track.id !== track?.id) {
     player.close();
     player = null;
-    music.set({ time: 0, duration: 0, blocked: false });
+    music.set({ time: 0, duration: 0, blocked: false, stuck: false });
   }
   if (!state || !track) return;
   if (!player) {
-    player = track.kind === 'youtube' ? youtubePlayer(track) : filePlayer(track);
+    player = track.kind === 'youtube' ? youtubePlayer(track, retried === track.id) : filePlayer(track);
     lastSeek = Date.now();
-    applyVolume();
+    lead = 0;
+    moved = { time: -1, at: Date.now() };
   }
   applyVolume();
   const duration = player.duration();
   const want = duration ? Math.min(target(), Math.max(0, duration - 0.2)) : target();
   // Ao vivo não tem onde pular. Fora isso, diferença pequena ninguém percebe e pular toda hora engasga.
-  const drift = Math.abs(player.time() - want);
+  const late = want - player.time();
   const slack = track.kind === 'youtube' ? 1.6 : 0.6;
-  if (!player.busy() && drift > slack && duration > 0 && (now || Date.now() - lastSeek > 4000)) {
+  if (!player.busy() && Math.abs(late) > slack && duration > 0 && (now || Date.now() - lastSeek > 4000)) {
+    if (!now && Math.abs(late) < 12) lead = Math.max(0, Math.min(8, lead + late));
     lastSeek = Date.now();
-    player.seek(want);
+    player.seek(Math.min(state.playing ? want + lead : want, Math.max(0, duration - 0.2)));
   }
-  if (state.playing && !player.playing() && !player.busy() && (!duration || target() < duration)) player.play();
+  const over = duration > 0 && target() >= duration;
+  if (state.playing && !player.playing() && !over) {
+    // Preso no começo o player não diz que está pronto: pede de novo de tempos em tempos.
+    if (!player.busy() || Date.now() - nudged > 2500) (nudged = Date.now(), player.play());
+  }
   if (!state.playing && player.playing()) player.pause();
+  watch(state.playing && !over);
 }
+
+const PATIENCE_MS = 7000;
+/** O tempo parou de andar aqui, enquanto para os outros anda: avisa a pessoa em vez de deixar no silêncio. */
+function watch(expected: boolean) {
+  if (!player) return;
+  const time = player.time();
+  const { stuck, blocked } = music.get();
+  // Aba escondida: o navegador pode segurar o começo de propósito. A conta recomeça quando ela voltar.
+  if (!expected || document.hidden || player.ad() || Math.abs(time - moved.time) > 0.2) {
+    moved = { time, at: Date.now() };
+    if (expected && !document.hidden && player.playing() && (stuck || blocked)) music.set({ stuck: false, blocked: false });
+    return;
+  }
+  if (stuck || Date.now() - moved.at < (blocked ? 0 : PATIENCE_MS)) return;
+  music.set({ stuck: retried === player.track.id ? 'again' : 'yes' });
+  act({ do: 'stuck', id: player.track.id, why: `${blocked ? 'início barrado pelo navegador, ' : ''}${player.why()}` });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !music.get().state) return;
+  moved = { time: -1, at: Date.now() };
+  nudged = 0;
+  sync(true);
+});
 
 function applyVolume() {
   if (!player) return;
@@ -334,10 +380,17 @@ export const dj = {
     sync(true);
     follow();
   },
-  /** Precisa vir de um clique: é o que libera o som. */
+  /** Precisa vir de um clique: é o que libera o som. O player do YouTube é refeito dentro do clique. */
   unblock() {
-    music.set({ blocked: false });
-    player?.play();
+    const track = player?.track;
+    music.set({ blocked: false, stuck: false });
+    moved = { time: -1, at: Date.now() };
+    if (track?.kind !== 'youtube') return player?.play();
+    retried = track.id;
+    player!.close();
+    player = null;
+    sync(true);
+    follow();
   },
 };
 

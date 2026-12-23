@@ -16,6 +16,7 @@ import { favorites, noteEmoji } from '../ui/EmojiPicker.tsx';
 import { AddPerson, Back, Cam, CamOff, Chat as ChatIcon, Close, Ears, EarsOff, Hangup, Mic, MicOff, Music, Phone, Screen, ScreenOff, Smile, Sound } from '../ui/icons.tsx';
 import { InvitePanel } from '../ui/InvitePanel.tsx';
 import { CopyButton, Dialog, Menu } from '../ui/parts.tsx';
+import { MusicAlert } from './Music.tsx';
 import { PersonDialog } from './PersonDialog.tsx';
 import { Stage } from './Stage.tsx';
 
@@ -115,6 +116,7 @@ export function CallRoom() {
 
 function Banners() {
   const connected = useStore(app, (s) => s.connected);
+  const outdated = useStore(app, (s) => s.outdated);
   const blocked = useStore(call, (s) => s.audioBlocked);
   const failed = useStore(call, (s) => s.peers.filter((p) => s.links[p.peerId] === 'failed' && !p.reconnecting).map((p) => p.user.name));
   const { micError, camError } = useStore(media, (s) => s);
@@ -125,6 +127,8 @@ function Banners() {
     <div role="status">
       {!connected && <p className={line}>Sua internet caiu. Reconectando.</p>}
       {blocked && <p className={line}>O navegador segurou o som.<button type="button" className="btn btn-main btn-sm" onClick={engine.unblockAudio}><Sound className="size-4" />Ativar áudio</button></p>}
+      {outdated && <p className={line}>O site foi atualizado. Recarregue para ter tudo funcionando.<button type="button" className="btn btn-sm" onClick={() => location.reload()}>Recarregar</button></p>}
+      <MusicAlert className={line} />
       {connected && failed.length > 0 && <p className={line}>Você e {new Intl.ListFormat('pt-BR').format(failed)} não conseguiram se conectar. A rede de um dos lados está bloqueando a chamada. Continuo tentando. Se demorar, saiam e entrem de novo, ou troquem de Wi-Fi para 4G.</p>}
       {problems.map((p) => <p key={p} className={line}>{p}<button type="button" className="btn btn-sm" onClick={() => setHidden([...hidden, p])}>Entendi</button></p>)}
     </div>

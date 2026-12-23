@@ -4,6 +4,7 @@ import { call } from './call/engine.ts';
 import './chat/store.ts';
 import { app, start } from './lib/app.ts';
 import './lib/keys.ts';
+import './lib/version.ts';
 import { navigate, parseRoute, usePath, type Route } from './lib/router.ts';
 import { useStore } from './lib/store.ts';
 import { CallRoom } from './screens/CallRoom.tsx';

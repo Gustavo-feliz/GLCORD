@@ -20,8 +20,8 @@ import { serverRoutes } from './servers.ts';
 
 const PAGE_CSP = [
   "default-src 'self'", "img-src 'self' blob: data: https://i.ytimg.com", "media-src 'self' blob:", "style-src 'self' 'unsafe-inline'",
-  // O player do YouTube, usado pelo bot de música. O script só é carregado quando alguém põe um vídeo para tocar.
-  "script-src 'self' https://www.youtube.com", 'frame-src https://www.youtube-nocookie.com https://www.youtube.com',
+  // O player do YouTube, usado pelo bot de música.
+  'frame-src https://www.youtube-nocookie.com https://www.youtube.com',
   "connect-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
 ].join('; ');
 

@@ -151,7 +151,7 @@ No Docker: `docker compose exec glcord node dist/server/reset-password.js "Nome 
 - O som da tela depende do navegador e do sistema. No Chrome e no Edge do Windows, marque a opção de compartilhar o áudio na janela de escolha. Firefox e Safari não enviam.
 - "Apertar para falar" só funciona com o GLCORD na frente: o navegador não enxerga teclas quando outro programa está aberto.
 - Avisos no computador aparecem enquanto a aba do GLCORD estiver aberta, mesmo atrás de outra janela.
-- A música do YouTube toca no player oficial, no navegador de cada pessoa: por isso o vídeo fica à vista, pode ter anúncio para alguns e o som sai na caixa padrão do aparelho. Alguns vídeos são proibidos de tocar fora do YouTube, e o site avisa.
+- A música do YouTube toca no player oficial, no navegador de cada pessoa: por isso o vídeo fica à vista, pode ter anúncio para alguns e o som sai na caixa padrão do aparelho. Se não começar para alguém, aparece um botão para ligar o som, e o motivo fica no registro do servidor. Alguns vídeos são proibidos de tocar fora do YouTube, e o site avisa.
 - No iPhone a página não controla o volume: dá para silenciar uma pessoa, não para abaixar.
 - Quem compartilha envia uma cópia da tela para cada pessoa que assiste. Com muita gente, a internet de quem compartilha é o limite.
 

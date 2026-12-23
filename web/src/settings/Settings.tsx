@@ -39,7 +39,7 @@ export function Settings({ page }: { page?: string }) {
   return (
     <Frame title="Configurações" first={page} search header={<Card />} footer={<>
       <ActionButton className="flex min-h-11 w-full items-center gap-3 rounded-md px-2.5 text-left text-[15px] font-medium text-perigo transition-colors hover:bg-perigo hover:text-white md:min-h-8.5" run={signOut}><Leave className="size-[18px]" />Sair da conta</ActionButton>
-      <p className="px-2.5 pt-4 text-xs">GLCORD 3.1</p>
+      <p className="px-2.5 pt-4 text-xs">GLCORD 3.1.1</p>
     </>} groups={[
       ['Você', [
         { id: 'conta', name: 'Conta', icon: <Shield />, body: <Account />, words: 'nome, trocar senha, apagar conta' },

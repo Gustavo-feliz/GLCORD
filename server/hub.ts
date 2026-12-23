@@ -1,4 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
 import type { Server as HttpServer } from 'node:http';
+import path from 'node:path';
 import { Server, type Socket } from 'socket.io';
 import { z } from 'zod';
 import { BOARD, MAX_PEERS, PERMS } from '../shared/constants.ts';
@@ -64,8 +66,13 @@ export class Hub {
 
   readonly music = new Jukebox((callId, state) => this.toCall(callId).emit('music', { callId, state }));
 
+  /** Muda a cada publicação: quem está com a página antiga aberta fica sabendo. */
+  private version = '';
+
   attach(ctx: Ctx, server: HttpServer) {
     this.ctx = ctx;
+    const page = path.join(ctx.config.webDir, 'index.html');
+    this.version = existsSync(page) ? (/\/assets\/index-[\w-]+\.js/.exec(readFileSync(page, 'utf8'))?.[0] ?? '') : '';
     this.io = new Server(server, {
       serveClient: false,
       maxHttpBufferSize: 256 * 1024,
@@ -356,6 +363,7 @@ export class Hub {
       void socket.join(serverRoom(server_id));
     }
     socket.emit('sync', {
+      version: this.version,
       me: fullMe(ctx.db, user.id),
       settings: readSettings(ctx.db, user.id),
       servers: serversOf(ctx, user.id),
@@ -458,6 +466,7 @@ export class Hub {
       const peer = this.peerOf(socket);
       if (!peer) return;
       ctx.limiter.hit(`music-act:${user.id}`, 60, 10_000);
+      if (action.do === 'stuck') return console.warn(`Música não tocou para uma pessoa: ${action.why.replace(/[^\p{L}\p{N} ,/.-]/gu, '')} | ${String(socket.handshake.headers['user-agent']).slice(0, 200)}`);
       this.music.act(peer.callId, user.id, action, this.countIn(peer.callId));
     }));
 

@@ -281,9 +281,12 @@ export type MusicAction =
   | { do: 'play' | 'pause' | 'next' | 'stop' | 'shuffle' }
   | { do: 'seek'; to: number }
   | { do: 'loop'; mode: MusicState['loop'] }
-  | { do: 'remove' | 'jump' | 'ended' | 'failed'; id: string };
+  | { do: 'remove' | 'jump' | 'ended' | 'failed'; id: string }
+  | { do: 'stuck'; id: string; why: string };
 
 export interface SyncState {
+  /** Arquivo principal da interface que o servidor entrega agora. */
+  version: string;
   me: Me;
   settings: Record<string, unknown>;
   servers: ServerInfo[];

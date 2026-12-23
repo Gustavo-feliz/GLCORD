@@ -14,6 +14,8 @@ export const musicAction = z.discriminatedUnion('do', [
   z.object({ do: z.literal('loop'), mode: z.enum(['off', 'one', 'all']) }),
   z.object({ do: z.literal('remove'), id: z.string().max(64) }),
   z.object({ do: z.literal('jump'), id: z.string().max(64) }),
+  /** Não começou para esta pessoa. Só vai para o registro do servidor. */
+  z.object({ do: z.literal('stuck'), id: z.string().max(64), why: z.string().max(120) }),
   /** O navegador de alguém chegou ao fim desta faixa, ou não conseguiu tocar. */
   z.object({ do: z.enum(['ended', 'failed']), id: z.string().max(64) }),
 ]);
@@ -71,7 +73,7 @@ export class Jukebox {
     else this.go(s);
   }
 
-  act(callId: string, userId: string, action: MusicAction, listeners: number) {
+  act(callId: string, userId: string, action: Exclude<MusicAction, { do: 'stuck' }>, listeners: number) {
     const s = this.sessions.get(callId);
     if (!s) return;
     const current = s.queue[0]!;
