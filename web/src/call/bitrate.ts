@@ -13,7 +13,7 @@ const pick = (table: [upTo: number, value: number][], n: number) => table.find((
  * Em P2P cada pessoa a mais é uma cópia a mais saindo da internet de quem envia.
  * Os valores são o teto POR PESSOA; o navegador ainda reduz sozinho se a rede não der conta.
  */
-export function planSend(input: { others: number; viewers: number; someoneSharing: boolean; mode: ScreenMode | null; quality?: 'economy' | 'auto' | 'high' }): SendPlan {
+export function planSend(input: { others: number; viewers: number; someoneSharing: boolean; mode: ScreenMode | null; quality?: 'economy' | 'auto' | 'high'; relayed?: boolean }): SendPlan {
   const { others, viewers, someoneSharing, mode } = input;
   let cam = pick([[1, 1_500_000], [2, 900_000], [3, 600_000], [5, 350_000], [7, 220_000]], others);
   let height = pick([[1, 720], [3, 540], [5, 360], [7, 240]], others);
@@ -35,5 +35,11 @@ export function planSend(input: { others: number; viewers: number; someoneSharin
   const screen = mode === 'motion'
     ? { maxBitrate: pick([[1, 6_000_000], [2, 4_000_000], [4, 2_500_000], [7, 1_500_000]], viewers), maxFramerate: 30 }
     : { maxBitrate: pick([[1, 3_000_000], [2, 2_200_000], [4, 1_500_000], [7, 1_000_000]], viewers), maxFramerate: 15 };
+  if (input.relayed) {
+    // Passa pelo servidor do site: a banda dele é paga e dividida entre todos.
+    cam = Math.min(cam, 500_000);
+    height = Math.min(height, 480);
+    screen.maxBitrate = Math.min(screen.maxBitrate, 1_800_000);
+  }
   return { mic: { maxBitrate: 40_000 }, screenAudio: { maxBitrate: 128_000 }, cam: { maxBitrate: cam, maxFramerate, height }, screen };
 }

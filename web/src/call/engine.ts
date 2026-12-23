@@ -2,12 +2,24 @@ import type { CallDetails, IceServer, PeerInfo, PeerState, ScreenMode, TrackSlot
 import { app, beforeSignOut, socket, toast } from '../lib/app.ts';
 import { currentPath, navigate, roomPath } from '../lib/router.ts';
 import { device, settings } from '../lib/settings.ts';
-import { ring } from '../lib/sound.ts';
+import type { BoardSound } from '../../../shared/constants.ts';
+import { playBoard, ring } from '../lib/sound.ts';
 import { createStore, readLocal, writeLocal } from '../lib/store.ts';
 import { planSend } from './bitrate.ts';
 import { PeerLink } from './link.ts';
 import { devices, media } from './media.ts';
 
+export interface NetInfo {
+  ms: number;
+  relay: boolean;
+  /** Parte do som que não chegou nos últimos segundos, de 0 a 1. */
+  loss: number;
+}
+export interface Floating {
+  id: number;
+  peerId: string;
+  value: string;
+}
 export type LinkStatus = 'connecting' | 'connected' | 'reconnecting' | 'failed';
 
 interface CallState {
@@ -16,6 +28,11 @@ interface CallState {
   myPeerId: string;
   peers: PeerInfo[];
   links: Record<string, LinkStatus>;
+  /** Qualidade do caminho até cada pessoa. */
+  net: Record<string, NetInfo>;
+  /** Reações subindo na tela. */
+  floating: Floating[];
+  since: number;
   /** De quem é a tela em destaque. */
   watching: string | null;
   screen: ScreenMode | null;
@@ -25,7 +42,7 @@ interface CallState {
 }
 
 const idle = {
-  phase: 'idle' as const, call: null, myPeerId: '', peers: [], links: {}, watching: null, screen: null, screenHasAudio: false, audioBlocked: false,
+  phase: 'idle' as const, call: null, myPeerId: '', peers: [], links: {}, net: {}, floating: [], since: 0, watching: null, screen: null, screenHasAudio: false, audioBlocked: false,
 };
 
 export const call = createStore<CallState>({ ...idle, volumes: readLocal<Record<string, number>>('volumes', {}) });
@@ -40,6 +57,7 @@ interface Remote {
   /** Tentativas desde que caiu, contando só as feitas com o servidor alcançável. */
   tries: number;
   everConnected: boolean;
+  counted: { lost: number; got: number };
 }
 
 const remotes = new Map<string, Remote>();
@@ -85,6 +103,7 @@ function createLink(peerId: string): PeerLink {
   return new PeerLink({
     initiator: call.get().myPeerId < peerId,
     ice,
+    relayOnly: device.get().alwaysRelay,
     send: (signal) => {
       if (socket.connected) socket.emit('signal', { to: peerId, signal });
     },
@@ -119,7 +138,7 @@ function addRemote(peerId: string) {
     link: null as unknown as PeerLink,
     streams: { mic: new MediaStream(), cam: new MediaStream(), screen: new MediaStream(), screenAudio: new MediaStream() },
     audio: { mic: element(), screenAudio: element() },
-    downSince: Date.now(), lastTry: Date.now(), tries: 0, everConnected: false,
+    downSince: Date.now(), lastTry: Date.now(), tries: 0, everConnected: false, counted: { lost: 0, got: 0 },
   };
   remotes.set(peerId, remote);
   remote.link = createLink(peerId);
@@ -220,14 +239,36 @@ function tick() {
   }
 }
 
+let measuring = false;
+async function measure() {
+  if (measuring) return;
+  measuring = true;
+  const net: Record<string, NetInfo> = {};
+  for (const [peerId, remote] of remotes) {
+    if (remote.downSince !== null) continue;
+    const m = await remote.link.measure();
+    if (!m) continue;
+    // A contagem recomeça do zero quando a conexão é refeita.
+    const [lost, got] = [Math.max(0, m.lost - remote.counted.lost), Math.max(0, m.got - remote.counted.got)];
+    remote.counted = { lost: m.lost, got: m.got };
+    net[peerId] = { ms: m.ms, relay: m.relay, loss: lost + got > 20 ? lost / (lost + got) : 0 };
+  }
+  measuring = false;
+  if (call.get().phase !== 'in') return;
+  const before = call.get().net;
+  call.set({ net });
+  if (Object.keys(net).some((id) => net[id]!.relay !== (before[id]?.relay ?? false))) updateLinks();
+}
+
 // ── O que mando para cada pessoa ────────────────────────────────────────────
 
 function updateLinks() {
-  const { myPeerId, screen } = call.get();
+  const { myPeerId, screen, net } = call.get();
   const { send, cam, camOn } = media.get();
   const list = others();
   const viewers = list.filter((p) => p.watching === myPeerId);
-  const plan = planSend({
+  const plan = (relayed: boolean) => planSend({
+    relayed,
     others: Math.max(1, list.length), viewers: Math.max(1, viewers.length),
     someoneSharing: call.get().peers.some((p) => p.screen !== null), mode: screen, quality: settings.get().camQuality,
   });
@@ -239,13 +280,15 @@ function updateLinks() {
     link.setTrack('cam', camOn ? cam : null);
     link.setTrack('screen', watches ? (screenStream?.getVideoTracks()[0] ?? null) : null);
     link.setTrack('screenAudio', watches ? (screenStream?.getAudioTracks()[0] ?? null) : null);
-    link.setPlan(plan);
+    link.setPlan(plan(net[peer.peerId]?.relay ?? false));
   }
 }
 
 function applyVolumes() {
   const { volumes, peers, watching } = call.get();
   const { deaf } = media.get();
+  const talking = peers.some((p) => p.speaking && p.peerId !== call.get().myPeerId);
+  const calm = talking ? 1 - device.get().duck : 1;
   for (const [peerId, remote] of remotes) {
     const user = peers.find((p) => p.peerId === peerId)?.user;
     const set = (el: HTMLAudioElement, value: number, silent = false) => {
@@ -257,7 +300,7 @@ function applyVolumes() {
       }
     };
     set(remote.audio.mic, volumes[user?.id ?? ''] ?? 1);
-    set(remote.audio.screenAudio, volumes[`${user?.id}:tela`] ?? 1, watching !== peerId);
+    set(remote.audio.screenAudio, (volumes[`${user?.id}:tela`] ?? 1) * calm, watching !== peerId);
   }
 }
 
@@ -300,6 +343,17 @@ socket.on('call:roster', ({ callId, peers }) => {
 socket.on('call:speaking', ({ peerId, speaking }) => {
   if (call.get().phase !== 'in') return;
   call.set((s) => ({ peers: s.peers.map((p) => (p.peerId === peerId ? { ...p, speaking } : p)) }));
+  if (device.get().duck > 0) applyVolumes();
+});
+let floatId = 0;
+socket.on('call:fun', ({ callId, peerId, kind, value }) => {
+  const s = call.get();
+  if (s.phase !== 'in' || s.call?.id !== callId) return;
+  if (kind === 'sound') return void (media.get().deaf || playBoard(value as BoardSound));
+  if (!settings.get().floatEmoji) return;
+  const id = ++floatId;
+  call.set({ floating: [...s.floating.slice(-20), { id, peerId, value }] });
+  setTimeout(() => call.set((now) => ({ floating: now.floating.filter((f) => f.id !== id) })), 2400);
 });
 socket.on('call:code', ({ callId, code }) => {
   const current = call.get().call;
@@ -347,7 +401,13 @@ media.subscribe(() => {
   }
 });
 
-device.subscribe(applyVolumes);
+let relayOnly = device.get().alwaysRelay;
+device.subscribe(() => {
+  applyVolumes();
+  if (device.get().alwaysRelay === relayOnly) return;
+  relayOnly = device.get().alwaysRelay;
+  for (const [peerId, { link }] of remotes) link.initiator ? rebuild(peerId) : rebuild(peerId).hello();
+});
 settings.subscribe(() => {
   if (call.get().phase === 'in') updateLinks();
 });
@@ -393,9 +453,13 @@ export const engine = {
       if (!reply.ok) return fail(reply.error);
       if (call.get().myPeerId !== myPeerId) return;
       ice = reply.ice;
-      call.set({ phase: 'in' });
+      call.set({ phase: 'in', since: Date.now() });
       applyRoster(reply.peers);
-      ticker = setInterval(tick, 1000);
+      let beats = 0;
+      ticker = setInterval(() => {
+        tick();
+        if (++beats % 2 === 0) void measure();
+      }, 1000);
       ring.joined();
       void keepAwake();
       done(null);
@@ -468,6 +532,8 @@ export const engine = {
     writeLocal('volumes', volumes);
     applyVolumes();
   },
+
+  fun: (kind: 'sound' | 'emoji', value: string) => void socket.emit('call:fun', { kind, value }),
 
   unblockAudio() {
     call.set({ audioBlocked: false });

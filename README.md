@@ -2,7 +2,7 @@
 
 Servidores com canais de texto e de voz, conversas diretas e chamadas com câmera e tela compartilhada, para você e seus amigos. Até 8 pessoas por chamada.
 
-Tudo fica no seu computador (ou no seu servidor). A voz, a câmera e a tela vão direto de um navegador para o outro; o servidor só apresenta uma pessoa à outra e guarda o chat.
+Tudo fica no seu computador (ou no seu servidor). A voz, a câmera e a tela vão direto de um navegador para o outro; o servidor só apresenta uma pessoa à outra e guarda o chat. Quando a rede bloqueia o caminho direto, a chamada passa pelo repetidor do próprio GLCORD (seção 3).
 
 ## 1. Rodar no seu computador (Windows)
 
@@ -31,7 +31,9 @@ Para desligar, feche a janela ou aperte `Ctrl+C`.
 ## Usar
 
 - **Criar um servidor:** botão `+` na barra da esquerda. Escolha um modelo (amigos, jogos, estudo ou vazio) e ele já vem com os canais prontos. Mande o convite `SV-…` para os amigos; o link também serve para quem ainda não tem conta.
-- **Cargos e permissões:** clique no nome do servidor, depois em Configurações do servidor. Só o dono mexe em cargos.
+- **Cuidar do servidor:** clique no nome dele, depois em Configurações do servidor. Ali ficam cargos, canais privados, modo lento, limite de pessoas na voz, emojis próprios, boas-vindas e o registro do que foi feito.
+- **Botão direito** em servidor, canal, pessoa ou mensagem abre as opções dele: apelido, castigo, levar para outro canal de voz, silenciar, copiar link.
+- **Voz conectada**, embaixo à esquerda, mostra o ping e se a chamada está direta ou pelo repetidor.
 - **Conversa direta e ligação:** clique em um amigo na tela inicial.
 - **Chamada rápida:** Criar chamada, na tela inicial, gera um código `GL-…` que funciona sem servidor nenhum.
 - **Ir para qualquer lugar:** `Ctrl + K`.
@@ -62,7 +64,8 @@ Bom saber:
 1. Em [railway.com](https://railway.com), crie um projeto com **Deploy from GitHub repo** e escolha este repositório. O `Dockerfile` já é usado sozinho.
 2. Antes de criar contas, adicione um **volume** ao serviço com o caminho `/app/data`. **Sem ele, contas e mensagens somem a cada atualização.**
 3. Em **Settings > Networking**, clique em **Generate Domain**. O endereço já vem com HTTPS.
-4. Em **Variables**, se quiser, preencha `SIGNUP_CODE` (só cria conta quem souber o código) e `MAX_UPLOAD_MB` (no plano grátis o disco é pequeno: use `50`).
+4. Ainda em **Networking**, crie um **TCP Proxy** para a porta `3478`. É por ele que a chamada passa quando a rede de alguém bloqueia a conexão direta. O GLCORD acha o endereço sozinho; no registro aparece `Repetidor de chamadas em …`. **Sem isso, algumas pessoas entram na mesma chamada e não se ouvem.**
+5. Em **Variables**, se quiser, preencha `SIGNUP_CODE` (só cria conta quem souber o código) e `MAX_UPLOAD_MB` (no plano grátis o disco é pequeno: use `50`).
 
 Cada `git push` no repositório atualiza o site. Deixe **uma réplica só**: quem está online e em chamada fica na memória do servidor.
 
@@ -85,9 +88,11 @@ Atualizar: `git pull && docker compose --profile dominio up -d --build`.
 
 A Vercel não roda o GLCORD: ela não guarda arquivos em disco, e é ali que ficam as contas, as mensagens e os envios. O `vercel.json` só faz o endereço da Vercel levar para o site no Railway. Se o endereço do Railway mudar, troque ali também.
 
-### TURN (opcional)
+### Quando a rede bloqueia a conexão direta
 
-Algumas redes, principalmente de celular, bloqueiam a conexão direta. Quando isso acontece, o site avisa quem não conseguiu se conectar com quem. Um servidor TURN resolve, repassando a chamada. No servidor próprio:
+Algumas redes, principalmente de celular, bloqueiam o caminho direto entre duas pessoas. O GLCORD tem um repetidor embutido para isso: preencha `RELAY_PUBLIC=seu-dominio:3478` no `.env` abra a porta 3478 (TCP) no firewall e, no `docker-compose.yml`, acrescente `"3478:3478"` na linha `ports` do `glcord`.
+
+Para muita gente em chamada ao mesmo tempo, um servidor TURN separado (coturn) rende mais, porque também usa UDP. No servidor próprio:
 
 1. No `.env`, preencha:
    ```
@@ -121,7 +126,8 @@ Copie `.env.example` para `.env`, mude o que quiser e reinicie.
 | `MAX_UPLOAD_MB` | Tamanho máximo de cada arquivo. Padrão: 500. |
 | `DATA_DIR` | Onde ficam os dados. Padrão: `data`. |
 | `STUN_URLS` | Ajuda os navegadores a se acharem. Já vem pronto. |
-| `TURN_URLS`, `TURN_SECRET` | TURN opcional. |
+| `RELAY_PUBLIC`, `RELAY_PORT` | Repetidor embutido: endereço que os outros alcançam (`dominio:porta`) e porta em que ele escuta. No Railway não precisa preencher. |
+| `TURN_URLS`, `TURN_SECRET` | Servidor TURN separado, opcional. |
 
 **Alguém esqueceu a senha?** Rode no computador do servidor. Ele mostra uma senha nova:
 

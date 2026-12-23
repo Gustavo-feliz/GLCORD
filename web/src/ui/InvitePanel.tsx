@@ -4,11 +4,13 @@ import { api } from '../lib/api.ts';
 import { app } from '../lib/app.ts';
 import { callLink } from '../lib/router.ts';
 import { useStore } from '../lib/store.ts';
+import { useCode } from '../lib/streamer.ts';
 import { ActionButton, Avatar, CopyButton, NameForm, Terminal } from './parts.tsx';
 
 /** Os três caminhos para chamar alguém: amigo da lista, nome ou código/link. */
 export function InvitePanel({ call, peers, showCode = false }: { call: CallDetails; peers: PeerInfo[]; showCode?: boolean }) {
   const friends = useStore(app, (s) => s.friends.friends);
+  const code = useCode(call.code);
   const [invited, setInvited] = useState<string[]>([]);
   const inside = new Set(peers.map((p) => p.user.id));
   const rank = { online: 0, away: 1, dnd: 2, offline: 3 };
@@ -22,7 +24,7 @@ export function InvitePanel({ call, peers, showCode = false }: { call: CallDetai
     <div className="grid gap-6">
       {showCode && (
         <div>
-          <p className="font-mono text-3xl font-medium tracking-[-0.02em] select-all">{call.code}</p>
+          <p className="font-mono text-3xl font-medium tracking-[-0.02em] select-all">{code}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <CopyButton text={call.code} label="Copiar código" />
             <CopyButton text={callLink(call.code)} label="Copiar link" />

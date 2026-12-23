@@ -1,19 +1,22 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MAX_MESSAGE_CHARS, nameKey } from '../../../shared/constants.ts';
-import type { ChatFile, ChatMessage, PublicUser } from '../../../shared/types.ts';
+import type { ChatFile, ChatMessage, PublicUser, ServerInfo } from '../../../shared/types.ts';
 import { api, errorText } from '../lib/api.ts';
 import { app, confirmAction, openPanel, socket, toast } from '../lib/app.ts';
+import { nameIn } from '../lib/rooms.ts';
 import { settings } from '../lib/settings.ts';
 import { useStore } from '../lib/store.ts';
+import { clock, full } from '../lib/time.ts';
+import { copyText, personMenu } from '../shell/menus.tsx';
+import { onMenu, type MenuItem } from '../ui/ContextMenu.tsx';
 import { EmojiPicker, favorites, noteEmoji } from '../ui/EmojiPicker.tsx';
-import { Clip, Close, Copy, Download, FileIcon, More, Pencil, Pin, Reply, Search, Send, Smile, Trash } from '../ui/icons.tsx';
+import { Clock, Close, Copy, Download, FileIcon, More, Pencil, Pin, Plus, Reply, Search, Send, Smile, Sound, Trash, Wave } from '../ui/icons.tsx';
 import { Avatar, Dialog, Menu, Terminal } from '../ui/parts.tsx';
+import { canSpeak, say } from '../lib/speech.ts';
 import { Markup } from './markup.tsx';
 import { cancel, chat, chatActions, openRoom, readRoom, roomOf, sizeText, type Outgoing } from './store.ts';
 
-const clock = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const dayName = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
-const full = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long', timeStyle: 'short' });
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 const attempt = (task: Promise<unknown>) => void task.catch((e: unknown) => toast(errorText(e)));
 
@@ -29,10 +32,13 @@ export interface ChatProps {
   /** Cor do nome por pessoa (cargo no servidor). */
   tint?: (userId: string) => string | undefined;
   intro?: ReactNode;
+  /** Servidor desta conversa: dá apelidos, emojis e as regras do canal. */
+  server?: ServerInfo;
+  slowmode?: number;
 }
 
 export function Chat(props: ChatProps) {
-  const { roomId, people, placeholder, narrow = false, intro } = props;
+  const { roomId, people, placeholder, narrow = false, intro, server, slowmode = 0 } = props;
   const { messages, more, loading, error, loaded } = useStore(chat, (s) => roomOf(roomId, s));
   const outgoing = useStore(chat, (s) => s.outgoing.filter((o) => o.callId === roomId));
   const me = useStore(app, (s) => s.me)!;
@@ -43,7 +49,10 @@ export function Chat(props: ChatProps) {
   const atBottom = useRef(true);
   const height = useRef(0);
   const [away, setAway] = useState(false);
-  const names = useMemo(() => people.map((p) => p.name), [people]);
+  // Dá para citar pelo nome ou pelo apelido.
+  const names = useMemo(() => people.flatMap((p) => [p.name, nameIn(server?.id, p)]), [people, server?.id]);
+  useStore(settings, (s) => s.hour24);
+  const jailed = useStore(app, (s) => s.members[server?.id ?? '']?.find((m) => m.user.id === me.id)?.timeoutUntil ?? 0);
 
   // A linha "novas" fica onde a pessoa parou, mesmo depois de marcar como lido.
   const waiting = useRef(app.get().unread[roomId]?.count ?? 0);
@@ -109,21 +118,22 @@ export function Chat(props: ChatProps) {
           {messages.map((m, i) => {
             const before = messages[i - 1];
             const newDay = !before || !sameDay(m.createdAt, before.createdAt);
-            const joined = !newDay && before.author.id === m.author.id && m.createdAt - before.createdAt < 5 * 60_000 && !m.replyTo && m.id !== firstNew.current;
+            const joined = !newDay && before.author.id === m.author.id && !m.system && !before.system && m.createdAt - before.createdAt < 5 * 60_000 && !m.replyTo && m.id !== firstNew.current;
             return (
               <div key={m.id}>
                 {newDay && <p className="flex items-center gap-3 pt-6 pb-1 text-xs font-semibold text-fraco before:h-px before:flex-1 before:bg-linha after:h-px after:flex-1 after:bg-linha">{sameDay(m.createdAt, Date.now()) ? 'Hoje' : dayName.format(m.createdAt)}</p>}
-                {m.id === firstNew.current && <p className="flex items-center gap-3 pt-3 text-xs font-bold text-coral after:h-px after:flex-1 after:bg-coral">Novas</p>}
-                <Message {...props} message={m} joined={joined} me={me} names={names} low={i > 2} zoom={setZoom} compact={density === 'compact'} />
+                {m.id === firstNew.current && <p className="flex items-center gap-3 pt-3 text-xs font-bold text-perigo before:h-px before:flex-1 before:bg-perigo">Novas</p>}
+                {m.system ? <Joined message={m} server={server} /> : <Message {...props} message={m} joined={joined} me={me} names={names} low={i > 2} zoom={setZoom} compact={density === 'compact'} />}
               </div>
             );
           })}
           {outgoing.map((o) => <Pending key={o.clientId} item={o} />)}
         </div>
       </div>
-      {away && <button type="button" className="btn btn-sm surge absolute right-4 bottom-24 bg-s2" onClick={toEnd}>Ir para o fim</button>}
-      <Typing roomId={roomId} />
-      <Composer key={roomId} roomId={roomId} people={people} placeholder={placeholder} />
+      {away && <button type="button" className="btn btn-sm surge absolute right-4 bottom-24 bg-s2 [box-shadow:var(--shadow-alto)]" onClick={toEnd}>Ir para o fim</button>}
+      {jailed > Date.now() ? <p className="m-4 mt-1 flex items-center gap-3 rounded-lg bg-campo p-3 text-sm"><Clock className="text-perigo" />Você está de castigo aqui até {full(jailed)}. Dá para ler, mas não para escrever nem entrar na voz.</p>
+        : <Composer key={roomId} roomId={roomId} people={people} placeholder={placeholder} server={server} />}
+      <Typing roomId={roomId} server={server} slowmode={slowmode} />
       {zoom && <Lightbox file={zoom} close={() => setZoom(null)} />}
     </div>
   );
@@ -138,33 +148,52 @@ function Lightbox({ file, close }: { file: ChatFile; close: () => void }) {
   );
 }
 
-function Typing({ roomId }: { roomId: string }) {
-  const names = useStore(app, (s) => (s.typing[roomId] ?? []).map((t) => t.user.name));
+/** Aviso de quem chegou no servidor. */
+function Joined({ message: m, server }: { message: ChatMessage; server?: ServerInfo }) {
+  return (
+    <p data-aviso className="group -mx-2 mt-1 flex items-center gap-4 rounded-md px-3 py-1.5 text-suave hover:bg-[color-mix(in_srgb,var(--color-trilho)_24%,transparent)]" {...onMenu(m.author.name, () => personMenu(m.author, server))}>
+      <Wave className="size-5 text-verde" /><span><button type="button" className="font-semibold text-papel hover:underline" onClick={() => openPanel({ name: 'profile', userId: m.author.id })}>{nameIn(server?.id, m.author)}</button> entrou no servidor. <time className="font-mono text-xs text-fraco" title={full(m.createdAt)}>{clock(m.createdAt)}</time></span>
+    </p>
+  );
+}
+
+const span = (s: number) => (s < 60 ? `${s} s` : s < 3600 ? `${s / 60} min` : `${s / 3600} h`);
+function Typing({ roomId, server, slowmode }: { roomId: string; server?: ServerInfo; slowmode: number }) {
+  const names = useStore(app, (s) => (s.typing[roomId] ?? []).map((t) => nameIn(server?.id, t.user)));
   const text = names.length === 0 ? '' : names.length > 3 ? 'Várias pessoas estão escrevendo' : `${new Intl.ListFormat('pt-BR').format(names)} ${names.length > 1 ? 'estão' : 'está'} escrevendo`;
-  return <p role="status" className="h-5 shrink-0 truncate px-5 text-xs text-suave">{text && <>{text}<span className="cursor-pisca ml-1 inline-block h-[0.8em] w-[0.45em] bg-suave" /></>}</p>;
+  return <div className="flex h-6 shrink-0 items-start justify-between gap-4 px-5 text-xs text-suave"><p role="status" className="truncate">{text && <>{text}<span className="cursor-pisca ml-1 inline-block h-[0.8em] w-[0.45em] bg-suave" /></>}</p>{slowmode > 0 && <p className="flex shrink-0 items-center gap-1" title="Cada pessoa espera esse tempo entre uma mensagem e outra"><Clock className="size-3" />Modo lento, {span(slowmode)}</p>}</div>;
 }
 
 const DownloadLink = ({ file, className = 'btn btn-sm' }: { file: ChatFile; className?: string }) =>
   <a className={className} href={`/api/files/${file.id}?baixar`} download={file.name}><Download className="size-4" />Baixar</a>;
 
-function Message({ message: m, joined, me, names, low, zoom, compact, moderator = false, canPin = true, tint, roomId }: ChatProps & {
+function Message({ message: m, joined, me, names, low, zoom, compact, moderator = false, canPin = true, tint, server, narrow = false }: ChatProps & {
   message: ChatMessage; joined: boolean; me: PublicUser; names: string[]; low: boolean; zoom: (file: ChatFile) => void; compact: boolean;
 }) {
   const mine = m.author.id === me.id;
   const editing = useStore(chat, (s) => s.editing === m.id);
-  const cited = !mine && m.text.includes('@') && new RegExp(`@(${nameKey(me.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}|todos)(?![\\p{L}\\p{N}_])`, 'u').test(nameKey(m.text));
+  const blocked = useStore(app, (s) => s.friends.blocked.some((u) => u.id === m.author.id));
+  const { nameColors, hideBlocked } = useStore(settings, (s) => s);
+  const [shown, setShown] = useState(false);
+  const name = nameIn(server?.id, m.author);
+  const color = tint?.(m.author.id);
+  const calls = [me.name, nameIn(server?.id, me)];
+  const cited = !mine && m.text.includes('@') && new RegExp(`@(${calls.map((n) => nameKey(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}|todos)(?![\\p{L}\\p{N}_])`, 'u').test(nameKey(m.text));
   const profile = () => openPanel({ name: 'profile', userId: m.author.id });
+  if (blocked && hideBlocked && !shown) return <p className="-mx-2 px-3 py-1.5 text-sm text-fraco">Mensagem de alguém que você bloqueou. <button type="button" className="link" onClick={() => setShown(true)}>Mostrar</button></p>;
+  const entries = () => messageEntries({ m, mine, moderator, canPin });
+  const quick = 'grid size-8 place-items-center rounded-sm text-suave transition-colors hover:bg-s2 hover:text-papel';
   const side = compact ? 'grid-cols-[44px_minmax(0,1fr)]' : 'grid-cols-[40px_minmax(0,1fr)]';
   return (
-    <article id={`m${m.id}`} className={`group relative -mx-2 grid gap-x-3 rounded-md px-2 pr-9 transition-colors ${side} ${cited ? 'bg-[color-mix(in_srgb,var(--color-coral)_11%,transparent)] shadow-[inset_2px_0_0_var(--color-coral)]' : 'hover:bg-s1'} ${compact ? 'py-0.5' : joined ? 'py-0.5' : 'mt-3 py-1'}`}>
-      {compact ? <time className="pt-0.5 text-right font-mono text-xs text-fraco" title={full.format(m.createdAt)}>{clock.format(m.createdAt)}</time>
-        : joined ? <time className="pt-1 text-center font-mono text-[11px] text-fraco opacity-0 group-hover:opacity-100">{clock.format(m.createdAt)}</time>
-        : <button type="button" onClick={profile} aria-label={`Perfil de ${m.author.name}`} className="self-start pt-0.5"><Avatar user={m.author} /></button>}
+    <article id={`m${m.id}`} {...(m.deleted ? {} : onMenu(`Mensagem de ${name}`, entries))} className={`group relative -mx-2 grid gap-x-4 rounded-md px-2 text-[length:var(--chat)] pointer-coarse:pr-9 ${side} ${cited ? 'bg-[color-mix(in_srgb,var(--color-coral)_11%,transparent)] shadow-[inset_2px_0_0_var(--color-coral)]' : 'hover:bg-[color-mix(in_srgb,var(--color-trilho)_24%,transparent)]'} ${compact ? 'py-0.5' : joined ? 'py-0.5' : 'mt-3 py-1'}`}>
+      {compact ? <time className="pt-0.5 text-right font-mono text-xs text-fraco" title={full(m.createdAt)}>{clock(m.createdAt)}</time>
+        : joined ? <time className="pt-1 text-center font-mono text-[11px] text-fraco opacity-0 group-hover:opacity-100">{clock(m.createdAt)}</time>
+        : <button type="button" onClick={profile} aria-label={`Perfil de ${m.author.name}`} className="self-start pt-0.5" {...onMenu(name, () => personMenu(m.author, server))}><Avatar user={m.author} /></button>}
       <div className={`min-w-0 ${compact ? 'flex flex-wrap items-baseline gap-x-2 [&>div]:w-full' : ''}`}>
         {(compact || !joined) && (
           <p className="flex items-baseline gap-2">
-            <button type="button" onClick={profile} className="truncate font-bold hover:underline" style={{ color: tint?.(m.author.id) }}>{m.author.name}</button>
-            {!compact && <time className="font-mono text-xs text-fraco" title={full.format(m.createdAt)}>{clock.format(m.createdAt)}</time>}
+            <button type="button" onClick={profile} className="flex min-w-0 items-center gap-1.5 font-semibold hover:underline" style={{ color: nameColors === 'name' ? color : undefined }} {...onMenu(name, () => personMenu(m.author, server))}>{nameColors === 'dot' && color && <i className="size-2.5 shrink-0 rounded-full" style={{ background: color }} />}<span className="truncate">{name}</span></button>
+            {!compact && <time className="font-mono text-xs text-fraco" title={full(m.createdAt)}>{clock(m.createdAt)}</time>}
             {m.pinned && <span className="inline-flex items-center gap-1 text-xs text-suave"><Pin className="size-3" />fixada</span>}
           </p>
         )}
@@ -175,14 +204,14 @@ function Message({ message: m, joined, me, names, low, zoom, compact, moderator 
                 <b>{m.replyTo.author}</b> {m.replyTo.excerpt}
               </button>
             )}
-            {editing ? <EditBox message={m} /> : m.text && <Markup text={m.text} names={names} me={me.name} />}
-            {m.editedAt && !editing && <span className="font-mono text-[11px] text-fraco" title={full.format(m.editedAt)}>editada</span>}
+            {editing ? <EditBox message={m} /> : m.text && <Markup text={m.text} names={names} me={calls} emojis={server?.emojis} />}
+            {m.editedAt && !editing && <span className="font-mono text-[11px] text-fraco" title={full(m.editedAt)}>editada</span>}
             {m.file && <Attachment file={m.file} zoom={zoom} />}
             {m.reactions.length > 0 && (
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {m.reactions.map((r) => (
                   <button key={r.emoji} type="button" aria-pressed={r.users.includes(me.id)} aria-label={`${r.emoji}, ${r.users.length}`} onClick={() => attempt(chatActions.react(m, r.emoji))}
-                    className={`flex min-h-8 items-center gap-1.5 rounded-sm border px-2 text-sm transition-colors ${r.users.includes(me.id) ? 'border-papel bg-s2' : 'border-linha hover:border-borda'}`}>
+                    className={`flex min-h-8 items-center gap-1.5 rounded-md border px-2 text-sm transition-colors ${r.users.includes(me.id) ? 'border-coral bg-[color-mix(in_srgb,var(--color-coral)_16%,transparent)]' : 'border-transparent bg-s1 hover:border-borda'}`}>
                     {r.emoji}<span className="font-mono text-xs">{r.users.length}</span>
                   </button>
                 ))}
@@ -192,9 +221,13 @@ function Message({ message: m, joined, me, names, low, zoom, compact, moderator 
         )}
       </div>
       {!m.deleted && (
-        <div className={`absolute right-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-[[aria-expanded=true]]:z-10 has-[[aria-expanded=true]]:opacity-100 pointer-fine:opacity-0 ${joined || compact ? '-top-1' : 'top-0'}`}>
-          <Menu label={`Opções da mensagem de ${m.author.name}`} trigger={<More className="size-[18px]" />} triggerClass="btn-icon size-11 pointer-fine:size-9" up={low}>
-            {(close) => <MessageMenu {...{ close, m, mine, moderator, canPin, roomId }} />}
+        <div className={`absolute flex items-center focus-within:opacity-100 group-hover:opacity-100 has-[[aria-expanded=true]]:z-10 has-[[aria-expanded=true]]:opacity-100 pointer-coarse:top-0 pointer-coarse:right-0 pointer-fine:-top-4 pointer-fine:right-3 pointer-fine:rounded-md pointer-fine:bg-lado pointer-fine:p-0.5 pointer-fine:opacity-0 pointer-fine:[box-shadow:0_2px_10px_rgb(0_0_0/0.22),0_0_0_1px_var(--color-linha)]`}>
+          <span className="hidden pointer-fine:flex">
+            {!narrow && favorites().slice(0, 3).map((e) => <button key={e} type="button" className={`${quick} text-lg`} aria-label={`Reação rápida ${e}`} title={`Reagir com ${e}`} onClick={() => (noteEmoji(e), attempt(chatActions.react(m, e)))}>{e}</button>)}
+            <button type="button" className={quick} aria-label="Resposta rápida" title="Responder" onClick={() => reply(m)}><Reply className="size-[18px]" /></button>
+          </span>
+          <Menu label={`Opções da mensagem de ${m.author.name}`} trigger={<More className="size-[18px]" />} triggerClass="btn-icon size-11 pointer-fine:size-8 pointer-fine:rounded-sm" up={low}>
+            {(close) => <MessageMenu close={close} m={m} entries={entries()} />}
           </Menu>
         </div>
       )}
@@ -202,26 +235,36 @@ function Message({ message: m, joined, me, names, low, zoom, compact, moderator 
   );
 }
 
-function MessageMenu({ close, m, mine, moderator, canPin }: { close: () => void; m: ChatMessage; mine: boolean; moderator: boolean; canPin: boolean }) {
+const reply = (m: ChatMessage) => (chat.set({ replyTo: m }), document.getElementById('message')?.focus());
+
+function messageEntries({ m, mine, moderator, canPin }: { m: ChatMessage; mine: boolean; moderator: boolean; canPin: boolean }): MenuItem[] {
+  const list: (MenuItem | false)[] = [
+    { label: 'Responder', icon: <Reply />, run: () => reply(m) },
+    mine && Boolean(m.text) && { label: 'Editar', icon: <Pencil />, run: () => chat.set({ editing: m.id }) },
+    canPin && { label: m.pinned ? 'Desafixar' : 'Fixar', icon: <Pin />, run: () => attempt(chatActions.pin(m, !m.pinned)) },
+    Boolean(m.text) && { label: 'Copiar texto', icon: <Copy />, run: () => copyText(m.text, 'Texto copiado.') },
+    Boolean(m.text) && canSpeak && { label: 'Ouvir mensagem', icon: <Sound />, run: () => say(m.text) },
+    settings.get().developer && { label: 'Copiar ID', icon: <Copy />, run: () => copyText(String(m.id), 'ID copiado.') },
+    (mine || moderator) && {
+      label: 'Apagar', icon: <Trash />, danger: true, run: async () => {
+        if (await confirmAction(m.file ? 'A mensagem e o arquivo somem para todo mundo.' : 'A mensagem some para todo mundo.', 'Apagar')) attempt(chatActions.remove(m));
+      },
+    },
+  ];
+  return list.filter((e) => e !== false);
+}
+
+function MessageMenu({ close, m, entries }: { close: () => void; m: ChatMessage; entries: MenuItem[] }) {
   const [all, setAll] = useState(false);
   const react = (emoji: string) => (close(), attempt(chatActions.react(m, emoji)));
   if (all) return <EmojiPicker pick={react} />;
   return (
     <>
-      <div className="flex justify-between border-b border-linha pb-1.5">
-        {favorites().slice(0, 5).map((emoji) => <button key={emoji} type="button" aria-label={`Reagir com ${emoji}`} className="grid h-11 flex-1 place-items-center rounded-sm text-xl transition-colors hover:bg-s2" onClick={() => (noteEmoji(emoji), react(emoji))}>{emoji}</button>)}
-        <button type="button" aria-label="Outros emojis" className="grid h-11 flex-1 place-items-center rounded-sm text-suave transition-colors hover:bg-s2" onClick={() => setAll(true)}><Smile /></button>
+      <div className="mb-1 flex justify-between border-b border-linha pb-1.5">
+        {favorites().slice(0, 5).map((emoji) => <button key={emoji} type="button" aria-label={`Reagir com ${emoji}`} className="grid h-11 flex-1 place-items-center rounded-sm text-xl transition-colors hover:bg-s2 md:h-9" onClick={() => (noteEmoji(emoji), react(emoji))}>{emoji}</button>)}
+        <button type="button" aria-label="Outros emojis" className="grid h-11 flex-1 place-items-center rounded-sm text-suave transition-colors hover:bg-s2 md:h-9" onClick={() => setAll(true)}><Smile /></button>
       </div>
-      <button type="button" className="item mt-1.5" onClick={() => (close(), chat.set({ replyTo: m }), document.getElementById('message')?.focus())}><Reply className="size-4" />Responder</button>
-      {mine && m.text && <button type="button" className="item" onClick={() => (close(), chat.set({ editing: m.id }))}><Pencil className="size-4" />Editar</button>}
-      {canPin && <button type="button" className="item" onClick={() => (close(), attempt(chatActions.pin(m, !m.pinned)))}><Pin className="size-4" />{m.pinned ? 'Desafixar' : 'Fixar'}</button>}
-      {m.text && <button type="button" className="item" onClick={() => (close(), attempt(navigator.clipboard.writeText(m.text)))}><Copy className="size-4" />Copiar texto</button>}
-      {(mine || moderator) && (
-        <button type="button" className="item" onClick={async () => {
-          close();
-          if (await confirmAction(m.file ? 'A mensagem e o arquivo somem para todo mundo.' : 'A mensagem some para todo mundo.', 'Apagar')) attempt(chatActions.remove(m));
-        }}><Trash className="size-4" />Apagar</button>
-      )}
+      {entries.map((e) => <button key={e.label} type="button" className={`item ${e.danger ? 'item-danger' : ''}`} onClick={() => (close(), void e.run?.())}><span className="flex-1">{e.label}</span><span className="[&_svg]:size-[18px]">{e.icon}</span></button>)}
     </>
   );
 }
@@ -267,7 +310,7 @@ function Attachment({ file, zoom }: { file: ChatFile; zoom: (file: ChatFile) => 
     return (
       <figure className="mt-1 max-w-xl">
         <video
-          src={src} controls playsInline preload="metadata" className="aspect-video w-full rounded-md border border-linha bg-s1"
+          src={src} controls playsInline preload="metadata" className="aspect-video w-full rounded-md bg-lado"
           onError={() => setUnplayable(true)}
           // HEVC em alguns navegadores abre só o som, com largura zero.
           onLoadedMetadata={(e) => e.currentTarget.videoWidth === 0 && setUnplayable(true)}
@@ -279,7 +322,7 @@ function Attachment({ file, zoom }: { file: ChatFile; zoom: (file: ChatFile) => 
     );
   }
   return (
-    <div className="mt-1 max-w-xl rounded-md border border-linha bg-s1 p-3">
+    <div className="mt-1 max-w-xl rounded-md bg-lado p-3">
       <div className="flex items-center gap-3">
         <FileIcon className="size-6 text-suave" />
         <p className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{file.name}</span><span className="font-mono text-xs text-suave">{sizeText(file.size)}</span></p>
@@ -323,12 +366,12 @@ function Pending({ item: o }: { item: Outgoing }) {
 /** O que a pessoa estava escrevendo em cada sala, para não perder ao trocar de canal. */
 const drafts = new Map<string, string>();
 
-function Composer({ roomId, people, placeholder }: { roomId: string; people: PublicUser[]; placeholder: string }) {
+function Composer({ roomId, people, placeholder, server }: { roomId: string; people: PublicUser[]; placeholder: string; server?: ServerInfo }) {
   const [text, setText] = useState(() => drafts.get(roomId) ?? '');
   const [caret, setCaret] = useState(0);
   const [picked, setPicked] = useState(0);
   const replyTo = useStore(chat, (s) => (s.replyTo?.callId === roomId ? s.replyTo : null));
-  const enterSends = useStore(settings, (s) => s.enterSends);
+  const { enterSends, spellcheck } = useStore(settings, (s) => s);
   const area = useRef<HTMLTextAreaElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const lastTyping = useRef(0);
@@ -342,9 +385,11 @@ function Composer({ roomId, people, placeholder }: { roomId: string; people: Pub
   }, [text]);
 
   const asking = /(?:^|\s)@([^\s@]{0,20})$/.exec(text.slice(0, caret))?.[1];
-  const options = asking === undefined ? [] : [...people.map((p) => p.name), 'todos'].filter((n) => nameKey(n).startsWith(nameKey(asking))).slice(0, 6);
+  const drawing = asking === undefined ? /(?:^|\s):([a-z0-9_]{1,24})$/.exec(text.slice(0, caret))?.[1] : undefined;
+  const options = asking !== undefined ? [...people.map((p) => p.name), 'todos'].filter((n) => nameKey(n).startsWith(nameKey(asking))).slice(0, 6)
+    : drawing ? (server?.emojis ?? []).filter((e) => e.name.includes(drawing)).map((e) => `${e.name}:`).slice(0, 6) : [];
   const complete = (name: string) => {
-    const start = caret - asking!.length;
+    const start = caret - (asking ?? drawing!).length;
     setText(`${text.slice(0, start)}${name} ${text.slice(caret)}`);
     setCaret(start + name.length + 1);
     requestAnimationFrame(() => (area.current?.focus(), area.current?.setSelectionRange(start + name.length + 1, start + name.length + 1)));
@@ -363,28 +408,28 @@ function Composer({ roomId, people, placeholder }: { roomId: string; people: Pub
     area.current?.focus();
   };
   return (
-    <div className="relative shrink-0 px-2 pb-2 sm:px-4 sm:pb-4">
+    <div className="relative shrink-0 px-2 pb-1 sm:px-4">
       {options.length > 0 && (
-        <ul role="listbox" aria-label="Citar alguém" className="surge absolute inset-x-4 bottom-full mb-1 rounded-lg border border-borda bg-s1 p-1.5">
-          {options.map((name, i) => <li key={name}><button type="button" role="option" aria-selected={i === picked % options.length} className={`item ${i === picked % options.length ? 'bg-s2' : ''}`} onPointerDown={(e) => (e.preventDefault(), complete(name))}>@{name}{name === 'todos' && <span className="text-suave">chama todo mundo daqui</span>}</button></li>)}
+        <ul role="listbox" aria-label="Citar alguém" className="popup surge absolute inset-x-4 bottom-full mb-1">
+          {options.map((name, i) => <li key={name}><button type="button" role="option" aria-selected={i === picked % options.length} className={`item ${i === picked % options.length ? 'bg-s2' : ''}`} onPointerDown={(e) => (e.preventDefault(), complete(name))}>{drawing ? <><img src={server!.emojis.find((x) => `${x.name}:` === name)?.url} alt="" className="size-6 object-contain" />:{name}</> : <>@{name}</>}{name === 'todos' && <span className="text-suave">chama todo mundo daqui</span>}</button></li>)}
         </ul>
       )}
-      <div className="rounded-lg border border-borda bg-s1 transition-colors focus-within:border-papel">
+      <div className="rounded-lg bg-campo [box-shadow:inset_0_0_0_1px_var(--color-linha)] transition-[box-shadow] focus-within:[box-shadow:inset_0_0_0_1px_var(--color-borda)]">
         {replyTo && (
           <p className="flex items-center gap-2 border-b border-linha pl-4 text-sm text-suave">
-            <span className="min-w-0 flex-1 truncate">Respondendo a <b className="text-papel">{replyTo.author.name}</b>: {replyTo.text || replyTo.file?.name}</span>
+            <span className="min-w-0 flex-1 truncate">Respondendo a <b className="text-papel">{nameIn(server?.id, replyTo.author)}</b>: {replyTo.text || replyTo.file?.name}</span>
             <button type="button" className="btn-icon" aria-label="Não responder" onClick={clearReply}><Close className="size-4" /></button>
           </p>
         )}
-        <div className="flex items-end p-1">
+        <div className="flex items-end p-1 [&_.btn-icon]:size-11">
           <input ref={input} type="file" multiple hidden onChange={(e) => {
             chatActions.sendFiles(roomId, [...(e.target.files ?? [])], replyTo?.id);
             e.target.value = '';
             clearReply();
           }} />
-          <button type="button" className="btn-icon" aria-label="Mandar vídeo, imagem ou arquivo" title="Mandar arquivo" onClick={() => input.current?.click()}><Clip /></button>
+          <button type="button" className="btn-icon" aria-label="Mandar vídeo, imagem ou arquivo" title="Mandar arquivo" onClick={() => input.current?.click()}><span className="grid size-6 place-items-center rounded-full bg-suave text-tinta"><Plus className="size-4 [stroke-width:2.6]" /></span></button>
           <textarea
-            id="message" ref={area} rows={1} value={text} maxLength={MAX_MESSAGE_CHARS} placeholder={placeholder} aria-label="Mensagem" enterKeyHint={enterSends ? 'send' : 'enter'}
+            id="message" ref={area} rows={1} spellCheck={spellcheck} lang="pt-BR" value={text} maxLength={MAX_MESSAGE_CHARS} placeholder={placeholder} aria-label="Mensagem" enterKeyHint={enterSends ? 'send' : 'enter'}
             className="block w-full min-w-0 resize-none overflow-y-auto bg-transparent px-2 py-[11px] leading-[22px] outline-none placeholder:text-fraco"
             onChange={(e) => {
               setText(e.target.value);
@@ -400,7 +445,7 @@ function Composer({ roomId, people, placeholder }: { roomId: string; people: Pub
               if (e.nativeEvent.isComposing) return;
               if (options.length > 0) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') return e.preventDefault(), setPicked((picked + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length);
-                if (e.key === 'Tab' || (e.key === 'Enter' && asking)) return e.preventDefault(), complete(options[picked % options.length]!);
+                if (e.key === 'Tab' || (e.key === 'Enter' && (asking || drawing))) return e.preventDefault(), complete(options[picked % options.length]!);
               }
               if (e.key === 'ArrowUp' && !text) {
                 const mine = roomOf(roomId).messages.filter((m) => m.author.id === app.get().me!.id && m.text && !m.deleted).at(-1);
@@ -412,7 +457,7 @@ function Composer({ roomId, people, placeholder }: { roomId: string; people: Pub
               send();
             }}
           />
-          <Menu label="Emojis" up wide trigger={<Smile />}>{() => <EmojiPicker pick={insert} />}</Menu>
+          <Menu label="Emojis" up wide trigger={<Smile />}>{() => <EmojiPicker pick={insert} custom={server?.emojis} place={server?.name} />}</Menu>
           <button type="button" className="btn-icon text-papel disabled:text-fraco" aria-label="Enviar" disabled={!text.trim()} onPointerDown={(e) => e.preventDefault()} onClick={send}><Send /></button>
         </div>
       </div>
@@ -454,7 +499,7 @@ function Finder({ roomId, kind, close }: { roomId: string; kind: 'search' | 'pin
         {found?.map((m) => (
           <li key={m.id} className="flex gap-3 border-b border-linha py-3">
             <Avatar user={m.author} className="size-9 text-xs" />
-            <div className="min-w-0"><p className="text-sm"><b>{m.author.name}</b> <span className="font-mono text-xs text-fraco">{full.format(m.createdAt)}</span></p><p className="line-clamp-4 [overflow-wrap:anywhere] whitespace-pre-wrap">{m.text}</p>{m.file && <DownloadLink file={m.file} className="link text-sm [&_svg]:hidden" />}</div>
+            <div className="min-w-0"><p className="text-sm"><b>{m.author.name}</b> <span className="font-mono text-xs text-fraco">{full(m.createdAt)}</span></p><p className="line-clamp-4 [overflow-wrap:anywhere] whitespace-pre-wrap">{m.text}</p>{m.file && <DownloadLink file={m.file} className="link text-sm [&_svg]:hidden" />}</div>
           </li>
         ))}
       </ul>

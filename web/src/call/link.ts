@@ -6,6 +6,8 @@ type Slots = Record<TrackSlot, RTCRtpTransceiver>;
 interface Options {
   initiator: boolean;
   ice: IceServer[];
+  /** Só pelo repetidor, sem tentar o caminho direto. */
+  relayOnly: boolean;
   send: (signal: Signal) => void;
   /** Uma faixa da outra pessoa ficou disponível (ou mudou de conexão). */
   onTracks: (tracks: Record<TrackSlot, MediaStreamTrack>) => void;
@@ -36,7 +38,7 @@ export class PeerLink {
 
   constructor(private readonly options: Options) {
     this.initiator = options.initiator;
-    this.pc = new RTCPeerConnection({ iceServers: options.ice, bundlePolicy: 'max-bundle' });
+    this.pc = new RTCPeerConnection(this.config(options.ice));
     this.pc.onnegotiationneeded = () => void this.offer();
     this.pc.onicecandidate = ({ candidate }) => this.send({ candidate: candidate?.toJSON() ?? null });
     this.pc.onconnectionstatechange = () => {
@@ -49,6 +51,11 @@ export class PeerLink {
       const list = TRACK_SLOTS.map((slot) => [slot, this.pc.addTransceiver(kinds[slot], { direction: 'sendrecv' })] as const);
       this.useSlots(Object.fromEntries(list) as Slots);
     }
+  }
+
+  private config(ice: IceServer[]): RTCConfiguration {
+    const hasRelay = ice.some((s) => s.urls.some((u) => u.startsWith('turn')));
+    return { iceServers: ice, bundlePolicy: 'max-bundle', iceTransportPolicy: this.options.relayOnly && hasRelay ? 'relay' : 'all' };
   }
 
   private send(signal: Omit<Signal, 'sid' | 'rsid'>) {
@@ -178,7 +185,26 @@ export class PeerLink {
   }
 
   setIce(ice: IceServer[]) {
-    this.pc.setConfiguration({ iceServers: ice, bundlePolicy: 'max-bundle' });
+    this.pc.setConfiguration(this.config(ice));
+  }
+
+  /** Como está o caminho até a outra pessoa. null = ainda não dá para saber. */
+  async measure(): Promise<{ ms: number; relay: boolean; lost: number; got: number } | null> {
+    const stats = await this.pc.getStats().catch(() => null);
+    if (!stats) return null;
+    let pair: RTCIceCandidatePairStats | undefined;
+    let [lost, got] = [0, 0];
+    const kinds = new Map<string, string>();
+    stats.forEach((s) => {
+      if (s.type === 'transport' && s.selectedCandidatePairId) pair = stats.get(s.selectedCandidatePairId) as RTCIceCandidatePairStats;
+      if (s.type === 'local-candidate' || s.type === 'remote-candidate') kinds.set(s.id, s.candidateType);
+      if (s.type === 'inbound-rtp' && s.kind === 'audio') (lost += Math.max(0, s.packetsLost ?? 0), got += s.packetsReceived ?? 0);
+    });
+    // O Firefox não diz qual é o par pelo transporte, só marca o par escolhido.
+    if (!pair) stats.forEach((s) => s.type === 'candidate-pair' && (s.selected || (s.nominated && s.state === 'succeeded')) && (pair = s));
+    if (!pair) return null;
+    const relay = kinds.get(pair.localCandidateId) === 'relay' || kinds.get(pair.remoteCandidateId) === 'relay';
+    return { ms: Math.round((pair.currentRoundTripTime ?? 0) * 1000), relay, lost, got };
   }
 
   restartIce() {

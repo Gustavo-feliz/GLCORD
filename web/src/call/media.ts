@@ -242,6 +242,15 @@ export const devices = {
     held = on;
     gate();
   },
+  /** Fora de chamada não há o que abrir: só guarda como a pessoa quer entrar. */
+  presetMic() {
+    const s = media.get();
+    if (s.mic) return devices.toggleMic();
+    const micOn = s.deaf || !s.micOn;
+    media.set({ micOn, deaf: false });
+    ring[micOn ? 'on' : 'off']();
+    writeLocal('micOn', micOn);
+  },
   setMic(on: boolean) {
     media.set({ micOn: on });
     gate();

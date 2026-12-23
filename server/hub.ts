@@ -446,11 +446,11 @@ export class Hub {
       }
     }));
 
-    let lastFun = 0;
+    const lastFun = { sound: 0, emoji: 0 };
     socket.on('call:fun', guard(funSchema, ({ kind, value }) => {
       const peer = this.peerOf(socket);
-      if (!peer || Date.now() - lastFun < (kind === 'sound' ? 1200 : 250)) return;
-      lastFun = Date.now();
+      if (!peer || Date.now() - lastFun[kind] < (kind === 'sound' ? 1200 : 250)) return;
+      lastFun[kind] = Date.now();
       this.toCall(peer.callId).volatile.emit('call:fun', { callId: peer.callId, peerId: peer.peerId, kind, value });
     }));
 

@@ -90,6 +90,8 @@ export function readRoom(id: string) {
 
 socket.on('chat:new', (message) => {
   const mine = message.author.id === app.get().me?.id;
+  // Mandou a mensagem: parou de escrever.
+  app.set((s) => ({ typing: { ...s.typing, [message.callId]: (s.typing[message.callId] ?? []).filter((t) => t.user.id !== message.author.id) } }));
   if (chat.get().rooms[message.callId]) setRoom(message.callId, (r) => ({ messages: merge(r.messages, [message]) }));
   if (mine) chat.set((s) => ({ outgoing: s.outgoing.filter((o) => o.clientId !== message.clientId) }));
 });

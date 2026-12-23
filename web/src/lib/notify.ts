@@ -3,6 +3,8 @@ import { app, socket } from './app.ts';
 import { navigate } from './router.ts';
 import { settings } from './settings.ts';
 import { ring } from './sound.ts';
+import { readAloud } from './speech.ts';
+import { hushes } from './streamer.ts';
 
 let viewed: string | null = null;
 /** A sala que está aberta na frente da pessoa. */
@@ -18,6 +20,8 @@ function wanted({ room, mention }: Activity): boolean {
 
 socket.on('activity', (activity) => {
   const { room, message, mention } = activity;
+  const heard = message.author.id !== app.get().me?.id && app.get().me?.status !== 'dnd' && !hushes('streamerSounds') && !settings.get().mutedRooms.includes(room.id);
+  if (heard) readAloud(activity, viewed === room.id);
   if (isViewing(room.id)) return;
   app.set((s) => {
     const now = s.unread[room.id] ?? { count: 0, mentions: 0 };
@@ -26,7 +30,7 @@ socket.on('activity', (activity) => {
   if (!wanted(activity)) return;
   ring.message();
   const { desktopNotify, notifyPreview } = settings.get();
-  if (!desktopNotify || app.get().me?.status === 'dnd' || !('Notification' in window) || Notification.permission !== 'granted' || document.hasFocus()) return;
+  if (!desktopNotify || hushes('streamerNotify') || app.get().me?.status === 'dnd' || !('Notification' in window) || Notification.permission !== 'granted' || document.hasFocus()) return;
   try {
     const note = new Notification(room.kind === 'dm' ? message.author.name : `${message.author.name}, ${room.title}`, {
       body: notifyPreview ? message.excerpt : 'Mandou uma mensagem.', tag: room.id, icon: message.author.avatar ?? '/favicon.svg',

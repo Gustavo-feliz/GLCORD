@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 const icon = (paths: ReactNode) =>
   function Icon({ className = '' }: { className?: string }) {
     return (
-      <svg viewBox="0 0 24 24" className={`shrink-0 ${className.includes('size-') ? '' : 'size-5'} ${className}`} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="square" aria-hidden="true">
+      <svg viewBox="0 0 24 24" className={`shrink-0 ${className.includes('size-') ? '' : 'size-5'} ${className}`} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         {paths}
       </svg>
     );
@@ -42,7 +42,7 @@ export const People = icon(<><circle cx="9" cy="8" r="3.500" /><path d="M2.500 2
 export const Hash = icon(<path d="M9.500 4 7.500 20M16.500 4l-2 16M4.500 9H20M4 15h15.500" />);
 export const Bars = icon(<path d="M5 10v4M9.700 6v12M14.300 8.500v7M19 4v16" strokeWidth="2.200" />);
 export const Plus = icon(<path d="M12 5v14M5 12h14" />);
-export const Gear = icon(<><path d="M4 7h9M19 7h1M4 17h1M11 17h9" /><path d="M13.500 4.500h5v5h-5zM5.500 14.500h5v5h-5z" /></>);
+export const Gear = icon(<><circle cx="12" cy="12" r="3.200" /><path d="M10.300 3.500h3.400l.6 2.400 1.800 1 2.400-.7 1.700 3-1.800 1.700v2.200l1.800 1.700-1.700 3-2.400-.7-1.800 1-.6 2.400h-3.400l-.6-2.400-1.800-1-2.400.7-1.700-3 1.800-1.700v-2.200L3.800 9.200l1.700-3 2.400.7 1.800-1z" /></>);
 export const Ears = icon(<path d="M4 14v-2a8 8 0 0 1 16 0v2M4 14h3.500v6H4zM16.500 14H20v6h-3.500z" />);
 export const EarsOff = icon(<path d="M4 14v-2a8 8 0 0 1 16 0v2M4 14h3.500v6H4zM16.500 14H20v6h-3.500zM4 3.500 20 20.500" />);
 export const Pin = icon(<path d="M9 3.500h6l-.8 6.500 3.300 3.500v1.500h-11V13.500L9.800 10zM12 15v6" />);
@@ -59,3 +59,16 @@ export const Brush = icon(<path d="M4 20c3.500 0 5-1.200 5-3.500a2.500 2.500 0 0
 export const Keyboard = icon(<path d="M3 6.500h18v11H3zM7 10h.01M10.500 10h.01M14 10h.01M17.500 10h.01M8 14h8" />);
 export const Eye = icon(<><path d="M3 12c2.500-4.200 5.500-6.300 9-6.300s6.500 2.100 9 6.300c-2.500 4.200-5.500 6.300-9 6.300S5.500 16.200 3 12z" /><circle cx="12" cy="12" r="2.500" /></>);
 export const Crown = icon(<path d="M4 18.500 3 8l5 3.500L12 5l4 6.500L21 8l-1 10.500z" />);
+export const Lock = icon(<><path d="M5.500 11h13v9h-13zM8 11V8a4 4 0 0 1 8 0v3" /></>);
+export const Signal = icon(<path d="M5 19a14 14 0 0 1 14-14M5 19a8.500 8.500 0 0 1 8.500-8.500M5 19h.01" strokeWidth="2.200" />);
+export const Hangup = icon(<path d="M2.500 13.200c5.300-5.600 13.700-5.600 19 0l-2.400 3.600-4.200-1.700v-2.700a12 12 0 0 0-5.800 0v2.700l-4.200 1.700z" fill="currentColor" />);
+export const Music = icon(<><path d="M9 17.500V5.500l10-2v12" /><circle cx="6.500" cy="17.500" r="2.500" /><circle cx="16.500" cy="15.500" r="2.500" /></>);
+export const Access = icon(<><circle cx="12" cy="4.800" r="1.500" /><path d="M5 9c4.500 1.300 9.500 1.300 14 0M12 10.200v4M12 14.200l-3 6.300M12 14.200l3 6.300" /></>);
+export const TextIcon = icon(<path d="M5 6.500V5h14v1.500M12 5v14M9.500 19h5" />);
+export const Live = icon(<><circle cx="12" cy="12" r="2.500" /><path d="M7.500 7.500a6.400 6.400 0 0 0 0 9M16.500 7.500a6.400 6.400 0 0 1 0 9M4.600 4.600a10.500 10.500 0 0 0 0 14.800M19.400 4.600a10.500 10.500 0 0 1 0 14.800" /></>);
+export const Laptop = icon(<path d="M5 5.500h14v10H5zM2.500 19h19" />);
+export const Code = icon(<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.500 5l-3 14" />);
+export const Scroll = icon(<path d="M7 4h12v13a3 3 0 0 1-3 3H6a2.500 2.500 0 0 1-2.500-2.500V16H14v1.500A2.500 2.500 0 0 0 16.500 20M7 4a2.500 2.500 0 0 0-2.500 2.500V16M10 8.500h5.500M10 12h5.500" />);
+export const Clock = icon(<><circle cx="12" cy="12" r="8.500" /><path d="M12 7v5l3.500 2" /></>);
+export const Star = icon(<path d="m12 3.800 2.500 5.200 5.700.8-4.100 4 1 5.700-5.100-2.700-5.100 2.700 1-5.700-4.100-4 5.700-.8z" />);
+export const Wave = icon(<path d="M4 12h16m-6-6 6 6-6 6" />);

@@ -8,6 +8,7 @@ import { callLink, callPath, navigate } from '../lib/router.ts';
 import { settings } from '../lib/settings.ts';
 import { audioContext } from '../lib/sound.ts';
 import { useStore } from '../lib/store.ts';
+import { useCode } from '../lib/streamer.ts';
 import { DevicePicker } from '../ui/DevicePicker.tsx';
 import { Back, Cam, CamOff, Mic, MicOff } from '../ui/icons.tsx';
 import { InvitePanel } from '../ui/InvitePanel.tsx';
@@ -19,6 +20,7 @@ export function Lobby({ code }: { code: string }) {
   const [details, setDetails] = useState<CallDetails | null>(null);
   const [peers, setPeers] = useState<PeerInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const shown = useCode(details?.code ?? code);
   const [attempt, setAttempt] = useState(0);
   const connected = useStore(app, (s) => s.connected);
   const joining = useStore(call, (s) => s.phase === 'joining');
@@ -91,7 +93,7 @@ export function Lobby({ code }: { code: string }) {
         <div className="flex min-w-0 flex-col gap-8 max-lg:order-1">
           <section>
             {details.nickname && <h1 className="mb-1 truncate text-xl font-bold">{details.nickname}</h1>}
-            <p className="font-mono text-[clamp(2.5rem,11.5vw,3.5rem)] leading-tight font-medium tracking-[-0.03em] whitespace-nowrap select-all">{details.code}</p>
+            <p className="font-mono text-[clamp(2.5rem,11.5vw,3.5rem)] leading-tight font-medium tracking-[-0.03em] whitespace-nowrap select-all">{shown}</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <CopyButton text={details.code} label="Copiar código" />
               <CopyButton text={callLink(details.code)} label="Copiar link" />
@@ -144,7 +146,7 @@ function Preview() {
   const problems = [s.micError, s.camError].filter((e) => e !== null);
   return (
     <div>
-      <div className="relative aspect-video overflow-hidden rounded-lg border border-linha bg-s1">
+      <div className="relative aspect-video overflow-hidden rounded-lg bg-lado">
         {s.camOn && stream ? <LiveVideo stream={stream} mirrored={mirror} waiting="abrindo a câmera" /> : (
           <div className="grid size-full place-items-center">
             {s.camBusy ? <p className="font-mono text-[13px] text-suave">abrindo a câmera</p> : <Avatar user={me} className="size-16 text-xl max-sm:-translate-y-5 sm:size-24 sm:text-3xl" />}
@@ -163,7 +165,7 @@ function Preview() {
 
 function Toggle({ on, busy, press, name, state, icons }: { on: boolean; busy: boolean; press: () => void; name: string; state: string; icons: [React.ReactNode, React.ReactNode] }) {
   return (
-    <button type="button" className={`btn ${on ? 'bg-tinta' : 'border-papel bg-papel text-tinta hover:not-disabled:bg-suave'}`} aria-pressed={on} aria-busy={busy} aria-label={`${name} ${state}`} onClick={press}>
+    <button type="button" className={`btn ${on ? 'bg-black/60 text-white hover:bg-black/75!' : 'bg-papel text-tinta hover:bg-suave!'}`} aria-pressed={on} aria-busy={busy} aria-label={`${name} ${state}`} onClick={press}>
       {icons[on ? 0 : 1]}<span className="text-sm">{name}<span className="max-sm:hidden"> {state}</span></span>
     </button>
   );
@@ -177,7 +179,7 @@ function Level({ active }: { active: boolean }) {
   }), []);
   return (
     <div className="mt-4 flex items-center gap-3">
-      <div className="h-1 flex-1 overflow-hidden bg-s2"><div ref={bar} className={`h-full origin-left bg-papel transition-transform duration-75 ${active ? '' : 'invisible'}`} style={{ transform: 'scaleX(0)' }} /></div>
+      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-s2"><div ref={bar} className={`h-full origin-left bg-verde transition-transform duration-75 ${active ? '' : 'invisible'}`} style={{ transform: 'scaleX(0)' }} /></div>
       <span className="font-mono text-[13px] text-suave">{active ? 'fale para testar' : 'sem som'}</span>
     </div>
   );

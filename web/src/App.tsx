@@ -12,9 +12,10 @@ import { Home } from './screens/Home.tsx';
 import { Lobby } from './screens/Lobby.tsx';
 import { DmView, InvitePage, ServerView } from './screens/Rooms.tsx';
 import { Shell } from './shell/Shell.tsx';
+import { ContextMenu } from './ui/ContextMenu.tsx';
 import { InviteCards } from './ui/InviteCards.tsx';
 import { Logo } from './ui/Logo.tsx';
-import { ConfirmDialog, Terminal, Toasts } from './ui/parts.tsx';
+import { AskDialog, ConfirmDialog, Terminal, Toasts } from './ui/parts.tsx';
 import { ProfileDialog } from './ui/Profile.tsx';
 import { QuickSwitch } from './ui/QuickSwitch.tsx';
 
@@ -42,6 +43,8 @@ export function App() {
       {status === 'in' && <><InviteCards /><Panels /></>}
       <Toasts />
       <ConfirmDialog />
+      <AskDialog />
+      <ContextMenu />
     </>
   );
 }

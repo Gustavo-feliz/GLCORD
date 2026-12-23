@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { COLORS } from '../../../shared/constants.ts';
 import type { Presence, PublicUser } from '../../../shared/types.ts';
 import { errorText } from '../lib/api.ts';
@@ -14,34 +14,34 @@ export const initials = (name: string) => {
 export const presenceText: Record<Presence, string> = { online: 'online', away: 'ausente', dnd: 'não perturbe', offline: 'offline' };
 
 /** Forma além da cor, para dar para distinguir sem depender dela. */
-export function PresenceDot({ presence, className = '' }: { presence: Presence; className?: string }) {
-  const base = `size-3 shrink-0 ${className}`;
+export function PresenceDot({ presence, className = 'size-3' }: { presence: Presence; className?: string }) {
+  const base = `shrink-0 ${className}`;
   const inner = {
-    online: <rect width="12" height="12" rx="3.5" fill="#8fbf5a" />,
-    away: <path d="M6 0 12 6 6 12 0 6z" fill="#e8c547" />,
-    dnd: <><rect width="12" height="12" rx="3.5" fill="#fa5442" /><path d="M3 6h6" stroke="#121110" strokeWidth="2.4" /></>,
-    offline: <rect x="1.2" y="1.2" width="9.6" height="9.6" rx="2.6" fill="var(--fundo, var(--color-tinta))" stroke="var(--color-fraco)" strokeWidth="2.4" />,
+    online: <circle cx="6" cy="6" r="6" fill="var(--color-verde)" />,
+    away: <path d="M5.2.05A6 6 0 1 0 11.95 6.800 5 5 0 0 1 5.2.05z" fill="#e8b93c" />,
+    dnd: <><circle cx="6" cy="6" r="6" fill="var(--color-perigo)" /><path d="M3.400 6h5.200" stroke="var(--fundo, var(--color-tinta))" strokeWidth="2.200" strokeLinecap="round" /></>,
+    offline: <circle cx="6" cy="6" r="4.600" fill="none" stroke="var(--color-fraco)" strokeWidth="2.800" />,
   }[presence];
   return <svg viewBox="0 0 12 12" aria-hidden="true" className={base}>{inner}</svg>;
 }
 
-export function Avatar({ user, presence, className = 'size-10 text-sm' }: { user: PublicUser; presence?: Presence; className?: string }) {
+export function Avatar({ user, presence, className = 'size-10 text-sm', big = false }: { user: PublicUser; presence?: Presence; className?: string; big?: boolean }) {
   const [broken, setBroken] = useState<string | null>(null);
   const face = user.avatar && broken !== user.avatar
-    ? <img src={user.avatar} alt="" onError={() => setBroken(user.avatar)} className="size-full rounded-md object-cover" />
-    : <span aria-hidden="true" className="grid size-full place-items-center rounded-md font-bold text-sobre" style={{ background: user.color }}>{initials(user.name)}</span>;
+    ? <img src={user.avatar} alt="" onError={() => setBroken(user.avatar)} className="size-full rounded-full object-cover" />
+    : <span aria-hidden="true" className="grid size-full place-items-center rounded-full font-bold text-sobre" style={{ background: user.color }}>{initials(user.name)}</span>;
   return (
     <span className={`relative inline-block shrink-0 ${className}`}>
       {face}
-      {presence && <span className="absolute -right-[3px] -bottom-[3px] rounded-[5px] bg-(--fundo,var(--color-tinta)) p-[2.5px]"><PresenceDot presence={presence} className="block" /></span>}
+      {presence && <span className={`absolute rounded-full bg-(--fundo,var(--color-tinta)) ${big ? 'right-0 bottom-0 p-1.5' : '-right-[3px] -bottom-[3px] p-[3px]'}`}><PresenceDot presence={presence} className={big ? 'block size-4.5' : 'block size-2.5'} /></span>}
     </span>
   );
 }
 
-export function ServerIcon({ server, className = 'size-12 text-base' }: { server: { name: string; color: string; icon: string | null }; className?: string }) {
+export function ServerIcon({ server, className = 'size-12 rounded-[30%] text-base' }: { server: { name: string; color: string; icon: string | null }; className?: string }) {
   return server.icon
-    ? <img src={server.icon} alt="" className={`shrink-0 rounded-lg object-cover ${className}`} />
-    : <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-lg font-extrabold text-sobre ${className}`} style={{ background: server.color }}>{initials(server.name)}</span>;
+    ? <img src={server.icon} alt="" className={`shrink-0 object-cover ${className.includes('rounded') ? '' : 'rounded-[30%]'} ${className}`} />
+    : <span aria-hidden="true" className={`grid shrink-0 place-items-center font-bold text-sobre ${className.includes('rounded') ? '' : 'rounded-[30%]'} ${className}`} style={{ background: server.color }}>{initials(server.name)}</span>;
 }
 
 export function Switch({ on, change, label, about, disabled }: { on: boolean; change: (on: boolean) => void; label: string; about?: string; disabled?: boolean }) {
@@ -63,11 +63,11 @@ export function Switch({ on, change, label, about, disabled }: { on: boolean; ch
 
 export function Choice<T extends string>({ label, value, options, change }: { label: string; value: T; options: readonly (readonly [T, string])[]; change: (value: T) => void }) {
   return (
-    <fieldset className="py-3">
+    <fieldset className="mt-3 py-3">
       <legend className="mb-2 font-semibold">{label}</legend>
-      <div className="inline-flex max-w-full flex-wrap gap-1 rounded-md border border-borda p-1">
+      <div className="inline-flex max-w-full flex-wrap gap-1 rounded-md bg-lado p-1">
         {options.map(([id, text]) => (
-          <label key={id} className="relative flex min-h-11 cursor-pointer items-center rounded-sm px-4 text-sm font-semibold text-suave transition-colors hover:text-papel has-checked:bg-papel has-checked:text-tinta has-focus-visible:outline-2 sm:min-h-9">
+          <label key={id} className="relative flex min-h-11 cursor-pointer items-center rounded-sm px-4 text-sm font-semibold text-suave transition-colors hover:text-papel has-checked:bg-s2 has-checked:text-papel has-focus-visible:outline-2 sm:min-h-9">
             <input type="radio" className="absolute inset-0 opacity-0" checked={value === id} onChange={() => change(id)} />{text}
           </label>
         ))}
@@ -80,23 +80,23 @@ export function Range({ label, value, min, max, step, text, change, children }: 
   return (
     <label className="block py-3">
       <span className="flex justify-between font-semibold">{label}<span className="font-mono text-sm font-normal text-suave">{text}</span></span>
-      <span className="relative block">{children}<input type="range" className="relative" min={min} max={max} step={step} value={value} onChange={(e) => change(Number(e.target.value))} /></span>
+      <span className="relative block">{children}<input type="range" style={{ '--cheio': `${((value - min) / (max - min)) * 100}%` } as CSSProperties} className="relative" min={min} max={max} step={step} value={value} onChange={(e) => change(Number(e.target.value))} /></span>
     </label>
   );
 }
 
 export function Swatches({ label, value, change, extra = COLORS }: { label: string; value: string; change: (color: string) => void; extra?: string[] }) {
   return (
-    <fieldset className="py-3">
+    <fieldset className="mt-3 py-3">
       <legend className="mb-2 font-semibold">{label}</legend>
       <div className="flex flex-wrap gap-2">
         {extra.map((c) => (
-          <label key={c} className="relative grid size-11 cursor-pointer place-items-center rounded-md border-2 border-transparent has-checked:border-papel has-focus-visible:outline-2">
+          <label key={c} className="relative grid size-11 cursor-pointer place-items-center rounded-full border-2 border-transparent has-checked:border-papel has-focus-visible:outline-2">
             <input type="radio" className="absolute inset-0 opacity-0" aria-label={c} checked={value.toLowerCase() === c} onChange={() => change(c)} />
-            <span className="size-8 rounded-sm" style={{ background: c }} />
+            <span className="size-8 rounded-full" style={{ background: c }} />
           </label>
         ))}
-        <label className="relative grid size-11 cursor-pointer place-items-center rounded-md border border-borda text-suave" title="Escolher outra cor">
+        <label className="relative grid size-11 cursor-pointer place-items-center rounded-full border-2 border-dashed border-borda text-suave" title="Escolher outra cor">
           <input type="color" className="absolute inset-0 size-full cursor-pointer opacity-0" aria-label="Outra cor" value={value} onChange={(e) => change(e.target.value)} />+
         </label>
       </div>
@@ -255,8 +255,8 @@ export function NameForm({ label, button, submit }: { label: string; button: str
   );
 }
 
-export function Menu({ label, trigger, children, align = 'right', up = false, triggerClass = 'btn-icon', wide = false }: {
-  label: string; trigger: ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right' | 'center'; up?: boolean; triggerClass?: string; wide?: boolean;
+export function Menu({ label, trigger, children, align = 'right', up = false, triggerClass = 'btn-icon', wide = false, className = '' }: {
+  label: string; trigger: ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right' | 'center'; up?: boolean; triggerClass?: string; wide?: boolean; className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -275,11 +275,11 @@ export function Menu({ label, trigger, children, align = 'right', up = false, tr
   }, [open]);
   const side = { left: 'left-0', right: 'right-0', center: 'left-1/2 -translate-x-1/2' }[align];
   return (
-    <div ref={box} className="relative">
+    <div ref={box} className={`relative ${className}`}>
       <button ref={button} type="button" className={triggerClass} aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}>{trigger}</button>
       {open && (
         <div className={`absolute z-30 ${side} ${up ? 'bottom-full mb-2' : 'top-full mt-2'}`}>
-          <div className={`surge ${wide ? 'w-80' : 'w-64'} max-w-[calc(100vw-24px)] rounded-lg border border-borda bg-s1 p-1.5`}>{children(() => setOpen(false))}</div>
+          <div className={`surge ${wide ? 'w-80' : 'w-60'} max-w-[calc(100vw-24px)] popup`}>{children(() => setOpen(false))}</div>
         </div>
       )}
     </div>
@@ -292,9 +292,9 @@ export function Dialog({ title, onClose, children, wide = false, bare = false }:
   return (
     <dialog
       ref={ref} aria-label={title} onClose={onClose} onClick={(e) => e.target === ref.current && ref.current.close()}
-      className={`m-auto max-h-[calc(var(--tela)-24px)] w-[calc(100vw-24px)] rounded-lg border border-borda bg-tinta p-0 text-papel ${wide ? 'max-w-3xl' : 'max-w-md'}`}
+      className={`m-auto max-h-[calc(var(--tela)-24px)] w-[calc(100vw-24px)] rounded-lg bg-tinta p-0 text-papel [box-shadow:var(--shadow-alto),0_0_0_1px_var(--color-linha)] ${wide ? 'max-w-3xl' : 'max-w-md'}`}
     >
-      {bare ? <div className="surge relative"><button type="button" className="btn-icon absolute top-2 right-2 z-10 bg-tinta" aria-label="Fechar" onClick={() => ref.current?.close()}><Close /></button>{children}</div> : <div className="surge p-5">
+      {bare ? <div className="surge relative"><button type="button" className="btn-icon absolute top-2 right-2 z-10 rounded-full bg-tinta" aria-label="Fechar" onClick={() => ref.current?.close()}><Close /></button>{children}</div> : <div className="surge p-5">
         <header className="mb-4 flex items-center justify-between gap-4">
           <h2 className="text-lg font-bold">{title}</h2>
           <button type="button" className="btn-icon -mr-2" aria-label="Fechar" onClick={() => ref.current?.close()}><Close /></button>
@@ -313,18 +313,39 @@ export function ConfirmDialog() {
       <p className="mb-6 text-suave">{confirm.text}</p>
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className="btn" onClick={() => confirm.done(false)}>Cancelar</button>
-        <button type="button" className="btn btn-main" onClick={() => confirm.done(true)}>{confirm.action}</button>
+        <button type="button" className={`btn ${confirm.danger ? 'btn-danger' : 'btn-main'}`} onClick={() => confirm.done(true)}>{confirm.action}</button>
       </div>
+    </Dialog>
+  );
+}
+
+export function AskDialog() {
+  const ask = useStore(app, (s) => s.ask);
+  if (!ask) return null;
+  return (
+    <Dialog title={ask.title} onClose={() => ask.done(null)}>
+      <form onSubmit={(e) => (e.preventDefault(), ask.done(String(new FormData(e.currentTarget).get('text')).trim()))}>
+        <label className="block text-sm text-suave">{ask.label}<input name="text" autoFocus autoComplete="off" className="field field-big mt-2" maxLength={ask.max} defaultValue={ask.value} /></label>
+        <div className="mt-5 flex justify-end gap-2"><button type="button" className="btn" onClick={() => ask.done(null)}>Cancelar</button><button className="btn btn-main">Salvar</button></div>
+      </form>
     </Dialog>
   );
 }
 
 export function Toasts() {
   const toasts = useStore(app, (s) => s.toasts);
+  const box = useRef<HTMLDivElement>(null);
+  // Janelas abertas com showModal ficam acima de qualquer z-index. Reabrir o popover põe o aviso na frente delas.
+  useEffect(() => {
+    const el = box.current!;
+    if (!el.showPopover) return; // Navegador antigo: o aviso aparece, só não por cima das janelas.
+    if (el.matches(':popover-open')) el.hidePopover();
+    if (toasts.length) el.showPopover();
+  }, [toasts]);
   return (
-    <div role="status" className="pointer-events-none fixed inset-x-3 bottom-24 z-50 flex flex-col items-center gap-2">
+    <div ref={box} popover="manual" role="status" className="pointer-events-none fixed inset-x-3 top-auto bottom-24 z-50 m-0 w-auto flex-col items-center gap-2 overflow-visible border-0 bg-transparent p-0 text-papel open:flex">
       {toasts.map((t) => (
-        <div key={t.id} className="surge pointer-events-auto flex max-w-md items-center gap-2 rounded-md border border-borda bg-s2 py-1 pr-1 pl-4 text-sm">
+        <div key={t.id} className="surge pointer-events-auto flex max-w-md items-center gap-2 rounded-md bg-trilho py-1 pr-1 pl-4 text-sm [box-shadow:var(--shadow-alto),0_0_0_1px_var(--color-linha)]">
           <span className="py-2">{t.text}</span>
           {t.action && <button type="button" className="btn btn-sm" onClick={() => (t.action!.run(), dismissToast(t.id))}>{t.action.label}</button>}
           <button type="button" className="btn-icon" aria-label="Fechar aviso" onClick={() => dismissToast(t.id)}><Close className="size-4" /></button>

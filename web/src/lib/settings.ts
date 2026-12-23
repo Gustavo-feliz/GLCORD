@@ -3,12 +3,15 @@ import { api } from './api.ts';
 import { createStore, readLocal, writeLocal } from './store.ts';
 
 export const THEMES = [
+  { id: 'grafite', name: 'Grafite', bg: '#2b2c31', ink: '#f2f2f4' },
+  { id: 'noite', name: 'Noite', bg: '#1b1c20', ink: '#ededf0' },
   { id: 'tinta', name: 'Tinta', bg: '#121110', ink: '#f3f0ea' },
   { id: 'breu', name: 'Breu', bg: '#000000', ink: '#eceae6' },
   { id: 'mar', name: 'Mar', bg: '#0f1a1c', ink: '#e6efec' },
   { id: 'musgo', name: 'Musgo', bg: '#14180f', ink: '#edf0e2' },
   { id: 'vinho', name: 'Vinho', bg: '#1c1012', ink: '#f5e9e6' },
   { id: 'cafe', name: 'Café', bg: '#1d1712', ink: '#f4eadb' },
+  { id: 'claro', name: 'Claro', bg: '#fbfbfc', ink: '#1d1e22' },
   { id: 'papel', name: 'Papel', bg: '#f3f0ea', ink: '#121110' },
 ] as const;
 export type ThemeId = (typeof THEMES)[number]['id'];
@@ -28,7 +31,31 @@ export type Action = keyof typeof ACTIONS;
 
 /** Vão com a conta para qualquer aparelho. */
 export interface Settings {
+  /** Versão do visual: quem estava no tema antigo de fábrica passa para o novo. */
+  look: number;
   theme: ThemeId;
+  followSystem: boolean;
+  corners: 'square' | 'soft' | 'round';
+  chatSize: number;
+  hour24: boolean;
+  nameColors: 'name' | 'dot' | 'none';
+  bigEmoji: boolean;
+  faces: boolean;
+  spoilers: 'click' | 'always';
+  spellcheck: boolean;
+  hideBlocked: boolean;
+  speak: 'off' | 'current' | 'all';
+  speakRate: number;
+  titleBadge: boolean;
+  board: boolean;
+  boardVolume: number;
+  floatEmoji: boolean;
+  streamer: boolean;
+  streamerAuto: boolean;
+  streamerCodes: boolean;
+  streamerSounds: boolean;
+  streamerNotify: boolean;
+  developer: boolean;
   accent: string;
   scale: number;
   density: 'normal' | 'compact';
@@ -63,22 +90,31 @@ export interface DeviceSettings {
   echo: boolean;
   noise: boolean;
   gain: boolean;
+  /** Quanto o som dos outros abaixa quando alguém fala. 0 = nada. */
+  duck: number;
+  /** Passa toda chamada pelo repetidor do site, sem tentar conexão direta. */
+  alwaysRelay: boolean;
 }
 
 const defaults: Settings = {
-  theme: 'tinta', accent: COLORS[0]!, scale: 100, density: 'normal', motion: 'system', contrast: false, underline: false,
+  look: 3, theme: 'grafite', followSystem: false, corners: 'soft', chatSize: 100, hour24: true, nameColors: 'name', bigEmoji: true, faces: true, spoilers: 'click', spellcheck: true, hideBlocked: true,
+  speak: 'off', speakRate: 1.1, titleBadge: true, board: true, boardVolume: 0.6, floatEmoji: true,
+  streamer: false, streamerAuto: false, streamerCodes: true, streamerSounds: true, streamerNotify: true, developer: false,
+  accent: COLORS[0]!, scale: 100, density: 'normal', motion: 'system', contrast: false, underline: false,
   enterSends: true, showTyping: true, mediaPreview: true,
   desktopNotify: false, notifyPreview: true, soundMessage: true, soundRing: true, soundJoin: true, soundToggle: true, soundVolume: 0.7, mutedRooms: [],
   mirror: true, camQuality: 'auto', joinMuted: false,
   keys: { mic: 'KeyM', deaf: 'KeyD', cam: 'KeyV', share: '', chat: '', leave: '', search: 'Ctrl+KeyK', settings: 'Ctrl+Comma', talk: 'Space' },
 };
 const deviceDefaults: DeviceSettings = {
-  inputVolume: 1, outputVolume: 1, speakerId: '', inputMode: 'voice', autoSensitivity: true, sensitivity: 0.03, echo: true, noise: true, gain: true,
+  inputVolume: 1, outputVolume: 1, speakerId: '', inputMode: 'voice', autoSensitivity: true, sensitivity: 0.03, echo: true, noise: true, gain: true, duck: 0, alwaysRelay: false,
 };
 
 /** Aproveita só o que tem o tipo certo; o resto volta ao padrão. */
 function complete<T extends object>(base: T, saved: unknown): T {
-  const from = (saved && typeof saved === 'object' ? saved : {}) as Record<string, unknown>;
+  const from = { ...(saved && typeof saved === 'object' ? saved : {}) } as Record<string, unknown>;
+  if ('look' in base && from.look !== 3 && from.theme === 'tinta') delete from.theme;
+  if ('look' in base) delete from.look;
   const out = { ...base } as Record<string, unknown>;
   for (const [key, value] of Object.entries(base)) {
     const next = from[key];
@@ -110,9 +146,23 @@ export function loadSettings(saved: Record<string, unknown>) {
   writeLocal('settings', settings.get());
 }
 export const resetKeys = () => setSettings({ keys: defaults.keys });
+export const resetAll = () => (setSettings(defaults), setDevice(deviceDefaults));
+export const exportSettings = () => JSON.stringify({ glcord: 3, settings: settings.get(), device: device.get() }, null, 2);
+export function importSettings(text: string) {
+  let data: { glcord?: number; settings?: unknown; device?: unknown } = {};
+  try {
+    data = JSON.parse(text);
+  } catch {
+    // Cai no erro abaixo, com uma frase que dá para entender.
+  }
+  if (!data?.glcord) throw new Error('Esse arquivo não é de configurações do GLCORD.');
+  setSettings(complete(defaults, data.settings));
+  setDevice(complete(deviceDefaults, data.device));
+}
 
 // ── Aparência ───────────────────────────────────────────────────────────────
 
+const systemLight = matchMedia('(prefers-color-scheme: light)');
 const systemReduces = matchMedia('(prefers-reduced-motion: reduce)');
 export const reducesMotion = () => {
   const { motion } = settings.get();
@@ -125,13 +175,20 @@ const mix = (a: string, b: string, amount: number) => {
 };
 
 export function applyLook() {
-  const { theme, accent, scale, density, contrast, underline } = settings.get();
+  const { accent, scale, density, contrast, underline, corners, chatSize, followSystem } = settings.get();
+  const theme = followSystem && systemLight.matches ? 'claro' : settings.get().theme;
   const { bg, ink } = THEMES.find((t) => t.id === theme) ?? THEMES[0];
+  const light = theme === 'papel' || theme === 'claro';
+  // Fundo claro o bastante: as laterais descem de tom. Fundo quase preto: elas sobem, senão somem.
+  const deep = !light && parseInt(bg.slice(1, 3), 16) < 0x18;
+  const [side, rail] = light ? [mix(bg, ink, 0.045), mix(bg, ink, 0.1)] : deep ? [mix(bg, ink, 0.045), bg] : [mix(bg, '#000000', 0.2), mix(bg, '#000000', 0.38)];
   const root = document.documentElement;
   const steps = { s1: 0.045, s2: 0.09, linha: contrast ? 0.34 : 0.15, borda: contrast ? 0.6 : 0.26, suave: contrast ? 0.9 : 0.72, fraco: contrast ? 0.78 : 0.57 };
-  const colors = { tinta: bg, papel: ink, coral: accent, ...Object.fromEntries(Object.entries(steps).map(([k, v]) => [k, mix(bg, ink, v)])) };
+  const colors = { tinta: bg, lado: side, trilho: rail, campo: light ? '#ffffff' : mix(bg, ink, 0.06), papel: ink, coral: accent, ...Object.fromEntries(Object.entries(steps).map(([k, v]) => [k, mix(bg, ink, v)])) };
   for (const [name, value] of Object.entries(colors)) root.style.setProperty(`--color-${name}`, value);
-  root.style.colorScheme = theme === 'papel' ? 'light' : 'dark';
+  root.style.colorScheme = light ? 'light' : 'dark';
+  for (const [i, name] of ['sm', 'md', 'lg'].entries()) root.style.setProperty(`--radius-${name}`, `${{ square: [2, 3, 4], soft: [5, 8, 12], round: [9, 14, 20] }[corners][i]}px`);
+  root.style.setProperty('--chat', `${chatSize / 100}rem`);
   root.style.fontSize = `${(16 * scale) / 100}px`;
   root.dataset.density = density;
   root.toggleAttribute('data-underline', underline);
@@ -141,6 +198,7 @@ export function applyLook() {
 }
 settings.subscribe(applyLook);
 systemReduces.addEventListener('change', applyLook);
+systemLight.addEventListener('change', applyLook);
 applyLook();
 
 // ── Atalhos ─────────────────────────────────────────────────────────────────

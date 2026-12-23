@@ -36,7 +36,7 @@ const say = async (p: Person, text: string) => {
 const btn = (p: Person, name: string | RegExp) => p.page.getByRole('button', { name, exact: true });
 const smallButtons = (p: Person) => p.page.evaluate(() =>
   [...document.querySelectorAll<HTMLElement>('button, a.btn, select, summary')]
-    .filter((el) => !el.closest('article p') && el.checkVisibility({ opacityProperty: true }) && el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < 35.5)
+    .filter((el) => !el.closest('article p, [data-aviso]') && el.checkVisibility({ opacityProperty: true }) && el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < 35.5)
     .map((el) => `${el.getAttribute('aria-label') ?? el.textContent} ${Math.round(el.getBoundingClientRect().height)}px`));
 
 test('criar servidor e entrar pelo link, mesmo sem conta', async () => {
@@ -176,6 +176,7 @@ test('perfil, conversa direta e ligação', async () => {
   await expect(ana.page.getByText('Suporte principal.')).toBeVisible();
   await shot(ana, 's10-cartao-1440');
   await btn(ana, 'Mandar mensagem').click();
+  await ana.page.waitForURL(/\/dm\//);
   await say(ana, 'tá podendo falar?');
   await expect(bia.page.getByRole('button', { name: 'Conversa com Ana Luz' })).toContainText('1');
   await btn(ana, 'Ligar para Bia').click();

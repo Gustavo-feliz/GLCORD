@@ -3,7 +3,7 @@ import { PERMS } from '../../../shared/constants.ts';
 import { call, engine } from '../call/engine.ts';
 import { devices } from '../call/media.ts';
 import { api, errorText } from './api.ts';
-import { app, openDm, toast } from './app.ts';
+import { app, openDm, socket, toast } from './app.ts';
 import { navigate, roomPath } from './router.ts';
 import { audioContext } from './sound.ts';
 
@@ -35,8 +35,17 @@ export async function ringPerson(userId: string) {
   if (await enterVoice(id)) await api('POST', `/api/calls/${id}/invites`, { userId });
 }
 
+socket.on('call:move', ({ callId }) => {
+  toast('Quem cuida do servidor te levou para outro canal.');
+  void enterVoice(callId);
+});
+
 export const can = (server: ServerInfo, perm: keyof typeof PERMS) => (server.perms & PERMS[perm]) !== 0;
 export const isOwner = (server: ServerInfo) => server.ownerId === app.get().me?.id;
+
+/** Apelido da pessoa neste servidor, ou o nome dela. */
+export const nameIn = (serverId: string | null | undefined, user: { id: string; name: string }) =>
+  (serverId && app.get().members[serverId]?.find((m) => m.user.id === user.id)?.nickname) || user.name;
 
 /** Cor do nome: a do primeiro cargo da pessoa. */
 export const tintIn = (server: ServerInfo) => (userId: string): string | undefined => {

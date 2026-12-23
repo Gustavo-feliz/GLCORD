@@ -1,8 +1,8 @@
 import { io, type Socket } from 'socket.io-client';
 import type { CallSummary, ClientEvents, DirectRoom, FriendsState, Invite, Me, PublicUser, ServerEvents, ServerInfo, ServerInvite, ServerMember, SiteConfig, Unread } from '../../../shared/types.ts';
 import { api, ApiError, whenSignedOut } from './api.ts';
-import { loadSettings } from './settings.ts';
-import { quietWhen, ring } from './sound.ts';
+import { loadSettings, settings } from './settings.ts';
+import { ring } from './sound.ts';
 import { createStore } from './store.ts';
 
 export interface Toast {
@@ -31,7 +31,8 @@ interface AppState {
   /** Pedidos que chegaram com a página aberta e ainda não foram respondidos. */
   freshRequests: string[];
   toasts: Toast[];
-  confirm: { text: string; action: string; done: (yes: boolean) => void } | null;
+  confirm: { text: string; action: string; danger: boolean; done: (yes: boolean) => void } | null;
+  ask: { title: string; label: string; value: string; max: number; done: (text: string | null) => void } | null;
 }
 
 export type Panel =
@@ -49,14 +50,12 @@ const empty = {
 };
 
 export const app = createStore<AppState>({
-  status: 'loading', config: { signupCodeRequired: false, maxUploadMb: 500 }, toasts: [], confirm: null, ...empty,
+  status: 'loading', config: { signupCodeRequired: false, maxUploadMb: 500 }, toasts: [], confirm: null, ask: null, ...empty,
 });
 
 export const socket: Socket<ServerEvents, ClientEvents> = io({
   autoConnect: false, transports: ['websocket', 'polling'], reconnectionDelay: 500, reconnectionDelayMax: 3000, timeout: 8000,
 });
-
-quietWhen(() => app.get().me?.status === 'dnd');
 
 let toastId = 0;
 export function toast(text: string, action?: Toast['action']) {
@@ -67,7 +66,10 @@ export function toast(text: string, action?: Toast['action']) {
 export const dismissToast = (id: number) => app.set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
 
 export const confirmAction = (text: string, action: string) =>
-  new Promise<boolean>((resolve) => app.set({ confirm: { text, action, done: (yes) => (app.set({ confirm: null }), resolve(yes)) } }));
+  new Promise<boolean>((resolve) => app.set({ confirm: { text, action, danger: !/^(Gerar|Passar|Voltar)/.test(action), done: (yes) => (app.set({ confirm: null }), resolve(yes)) } }));
+/** Pergunta um texto curto. null = cancelou. */
+export const askText = (title: string, label: string, value: string, max: number) =>
+  new Promise<string | null>((resolve) => app.set({ ask: { title, label, value, max, done: (text) => (app.set({ ask: null }), resolve(text)) } }));
 
 export async function start() {
   app.set({ status: 'loading' });
@@ -108,11 +110,11 @@ addEventListener('online', () => {
   if (app.get().status === 'in' && !socket.connected) socket.disconnect().connect();
 });
 
-socket.on('sync', ({ settings, ...state }) => {
+socket.on('sync', ({ settings: saved, ...state }) => {
   const first = !app.get().synced;
   const hadInvites = first ? state.invites.map((i) => i.id) : app.get().invites.map((i) => i.id);
   app.set({ ...state, synced: true });
-  if (first) loadSettings(settings);
+  if (first) loadSettings(saved);
   if (state.invites.some((i) => !hadInvites.includes(i.id))) ring.start();
 });
 socket.on('friends', (friends) => {
@@ -168,6 +170,6 @@ app.subscribe(() => {
   const first = invites[0];
   const direct = new Set(dms.map((d) => d.id));
   const news = Object.entries(unread).reduce((n, [id, u]) => n + (direct.has(id) ? u.count : u.mentions), 0);
-  const title = first ? `${first.from.name} te chamou` : news ? `(${news}) GLCORD` : 'GLCORD';
+  const title = first ? `${first.from.name} te chamou` : news && settings.get().titleBadge ? `(${news}) GLCORD` : 'GLCORD';
   if (document.title !== title) document.title = title;
 });

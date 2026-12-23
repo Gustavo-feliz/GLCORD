@@ -4,7 +4,11 @@ import { call, engine, isMe } from '../call/engine.ts';
 import { media } from '../call/media.ts';
 import { settings } from '../lib/settings.ts';
 import { useStore } from '../lib/store.ts';
-import { EarsOff, Expand, MicOff, Screen } from '../ui/icons.tsx';
+import { app } from '../lib/app.ts';
+import { nameIn } from '../lib/rooms.ts';
+import { personMenu } from '../shell/menus.tsx';
+import { onMenu } from '../ui/ContextMenu.tsx';
+import { EarsOff, Expand, MicOff, Screen, Signal } from '../ui/icons.tsx';
 import { Avatar } from '../ui/parts.tsx';
 import { LiveVideo } from '../ui/video.tsx';
 
@@ -35,8 +39,8 @@ export function Stage({ openPerson }: { openPerson: (peerId: string) => void }) 
   return (
     <>
       {mine && (
-        <p className="mb-2 flex min-h-11 items-center gap-3 rounded-md border border-coral px-4 text-sm">
-          <Screen className="size-4 text-coral" />
+        <p className="mb-2 flex min-h-11 items-center gap-3 rounded-md bg-lado px-4 text-sm">
+          <Screen className="size-4 text-verde" />
           <span className="flex-1">Você está compartilhando a tela.</span>
           <span className="font-mono text-[13px] text-suave">{viewers === 1 ? '1 assistindo' : `${viewers} assistindo`}</span>
         </p>
@@ -79,6 +83,12 @@ function Tile({ peer, open, small = false }: { peer: PeerInfo; open: (peerId: st
   const [own, setOwn] = useState<MediaStream | null>(null);
   useEffect(() => setOwn(myCam ? new MediaStream([myCam]) : null), [myCam]);
   const stream = mine ? own : engine.stream(peer.peerId, 'cam');
+  const serverId = useStore(call, (s) => s.call?.serverId);
+  const server = useStore(app, (s) => s.servers.find((x) => x.id === serverId));
+  const name = nameIn(serverId, peer.user);
+  const net = useStore(call, (s) => s.net[peer.peerId]);
+  const rising = useStore(call, (s) => s.floating.filter((f) => f.peerId === peer.peerId));
+  const poor = !mine && net && (net.ms > 250 || net.loss > 0.08);
   const trouble = mine ? null
     : peer.reconnecting ? 'sem internet, voltando'
     : status === 'failed' ? 'não conectou com você'
@@ -86,24 +96,26 @@ function Tile({ peer, open, small = false }: { peer: PeerInfo; open: (peerId: st
     : status !== 'connected' ? 'conectando' : null;
   return (
     <button
-      style={{ background: `color-mix(in srgb, ${peer.user.color} 16%, var(--color-s1))` }}
+      style={{ background: peer.cam && stream ? 'var(--color-lado)' : `color-mix(in srgb, ${peer.user.color} 42%, var(--color-trilho))` }} {...onMenu(name, () => personMenu(peer.user, server))}
       type="button" onClick={() => open(peer.peerId)} data-peer={peer.user.name} data-status={mine ? 'me' : status}
       aria-label={`${peer.user.name}${mine ? ' (você)' : ''}. Abrir opções`}
-      className={`relative block size-full overflow-hidden rounded-lg text-left outline-offset-[-2px] transition-[box-shadow] ${peer.speaking ? 'shadow-[inset_0_0_0_2px_var(--color-coral)]' : 'shadow-[inset_0_0_0_1px_var(--color-linha)]'}`}
+      className={`relative block size-full overflow-hidden rounded-lg text-left outline-offset-[-2px] after:pointer-events-none after:absolute after:inset-0 after:rounded-lg after:transition-[box-shadow] ${peer.speaking ? 'after:shadow-[inset_0_0_0_3px_var(--color-verde)]' : ''}`}
     >
       {peer.cam && stream
-        ? <LiveVideo stream={stream} mirrored={mine && mirror} waiting={trouble ? undefined : 'abrindo a câmera'} className="p-[2px] [&_video]:rounded-[8px]" />
-        : <span className={`grid size-full place-items-center ${small ? 'pb-4' : ''}`}><Avatar user={peer.user} className={small ? 'size-11 text-sm' : 'size-24 text-3xl'} /></span>}
+        ? <LiveVideo stream={stream} mirrored={mine && mirror} waiting={trouble ? undefined : 'abrindo a câmera'} className="" />
+        : <span className={`grid size-full place-items-center ${small ? 'pb-4' : ''}`}><Avatar user={peer.user} className={small ? 'size-12 text-sm' : 'size-24 text-3xl'} /></span>}
       {trouble && (
-        <span className="absolute inset-0 grid place-items-center bg-tinta/85 p-2 text-center font-mono text-[13px]">
-          <span>{!small && <b className="mb-1 block font-sans text-base">{peer.user.name}</b>}{trouble}</span>
+        <span className="absolute inset-0 grid place-items-center bg-black/65 p-2 text-center font-mono text-[13px] text-white">
+          <span>{!small && <b className="mb-1 block font-sans text-base">{name}</b>}{trouble}</span>
         </span>
       )}
-      <span className={`absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-12px)] items-center gap-1.5 rounded-sm bg-tinta/85 px-2 ${small ? 'py-0.5 text-xs' : 'py-1 text-sm'}`}>
+      <span className={`absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-12px)] items-center gap-1.5 rounded-md bg-black/60 px-2 font-medium text-white ${small ? 'py-0.5 text-xs' : 'py-1 text-sm'}`}>
         {peer.deaf ? <EarsOff className="size-3.5" /> : !peer.mic && <MicOff className="size-3.5" />}
-        <span className="truncate">{mine ? 'Você' : peer.user.name}</span>
-        {peer.screen && <Screen className="size-3.5 text-coral" />}
+        <span className="truncate">{mine ? 'Você' : name}</span>
+        {peer.screen && <Screen className="size-3.5" />}
       </span>
+      {rising.map((f) => <span key={f.id} aria-hidden="true" className={`flutua pointer-events-none absolute bottom-6 ${small ? 'text-3xl' : 'text-5xl'}`} style={{ left: `${22 + ((f.id * 37) % 50)}%` }}>{f.value}</span>)}
+      {poor && !small && <span className="absolute top-2 right-2 flex items-center gap-1.5 rounded-md bg-black/60 px-2 py-1 text-xs text-white"><Signal className="size-3.5 text-[#e8b93c]" />conexão fraca</span>}
     </button>
   );
 }
@@ -131,15 +143,15 @@ function SharedScreen({ peer, sharers }: { peer: PeerInfo; sharers: PeerInfo[] }
               </button>
             ))}
           </div>
-        ) : <p className="flex min-w-0 items-center gap-2 text-sm font-semibold"><Screen className="size-4 text-coral" /><span className="truncate">Tela de {peer.user.name}</span></p>}
+        ) : <p className="flex min-w-0 items-center gap-2 text-sm font-semibold"><Screen className="size-4 text-verde" /><span className="truncate">Tela de {peer.user.name}</span></p>}
         <button type="button" className="btn-icon ml-auto" aria-label="Tela cheia" title="Tela cheia" onClick={full}><Expand /></button>
       </div>
-      <div ref={box} data-screen={peer.user.name} onDoubleClick={full} className="relative min-h-0 flex-1 overflow-hidden rounded-lg border border-coral bg-tinta">
+      <div ref={box} data-screen={peer.user.name} onDoubleClick={full} className="relative min-h-0 flex-1 overflow-hidden rounded-lg bg-black">
         <LiveVideo
           stream={stream} fit="contain"
           waiting={status === 'connected' ? `esperando a tela de ${peer.user.name}` : status === 'failed' ? `Você e ${peer.user.name} não conseguiram se conectar, então a tela não chega aqui.` : `reconectando com ${peer.user.name}`}
         />
-        {status !== 'connected' && <p className="absolute top-3 left-3 rounded-sm bg-tinta px-3 py-1.5 font-mono text-[13px]">{status === 'failed' ? `sem conexão com ${peer.user.name}` : 'reconectando'}</p>}
+        {status !== 'connected' && <p className="absolute top-3 left-3 rounded-md bg-black/70 px-3 py-1.5 font-mono text-[13px] text-white">{status === 'failed' ? `sem conexão com ${peer.user.name}` : 'reconectando'}</p>}
       </div>
     </div>
   );
