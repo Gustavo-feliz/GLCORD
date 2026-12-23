@@ -72,3 +72,9 @@ export const Scroll = icon(<path d="M7 4h12v13a3 3 0 0 1-3 3H6a2.500 2.500 0 0 1
 export const Clock = icon(<><circle cx="12" cy="12" r="8.500" /><path d="M12 7v5l3.500 2" /></>);
 export const Star = icon(<path d="m12 3.800 2.500 5.200 5.700.8-4.100 4 1 5.700-5.100-2.700-5.100 2.700 1-5.700-4.100-4 5.700-.8z" />);
 export const Wave = icon(<path d="M4 12h16m-6-6 6 6-6 6" />);
+export const Play = icon(<path d="M7.500 4.500v15l12-7.500z" fill="currentColor" />);
+export const Pause = icon(<path d="M8 5v14M16 5v14" strokeWidth="3.600" />);
+export const Next = icon(<><path d="M5 5v14l10-7z" fill="currentColor" /><path d="M18.500 5v14" strokeWidth="2.400" /></>);
+export const Repeat = icon(<path d="M16.500 3.500 20 7l-3.500 3.500M20 7H7.500A3.500 3.500 0 0 0 4 10.500V12M7.500 20.500 4 17l3.500-3.500M4 17h12.500a3.500 3.500 0 0 0 3.500-3.500V12" />);
+export const Shuffle = icon(<path d="M17 4l3 3-3 3M20 7h-3c-5 0-5 10-10 10H4M4 7h3c2 0 3.200 1.600 4.300 3.500M17 14l3 3-3 3M20 17h-3c-2 0-3.200-1.600-4.300-3.500" />);
+export const Stop = icon(<path d="M6.500 6.500h11v11h-11z" fill="currentColor" />);

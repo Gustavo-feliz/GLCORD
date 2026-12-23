@@ -12,6 +12,8 @@ import { readLocal, useStore, writeLocal } from '../lib/store.ts';
 import { useCode } from '../lib/streamer.ts';
 import { onMenu } from '../ui/ContextMenu.tsx';
 import { AddPerson, Bell, BellOff, Cam, CamOff, Close, Down, Ears, EarsOff, Gear, Hangup, Hash, Leave, Lock, Mic, MicOff, Pencil, People, Plus, Screen, Search, Signal, Sound } from '../ui/icons.tsx';
+import { placeFrame } from '../call/music.ts';
+import { MusicDock } from '../screens/Music.tsx';
 import { Mark } from '../ui/Logo.tsx';
 import { Avatar, Menu, PresenceDot, presenceText, ServerIcon, Terminal } from '../ui/parts.tsx';
 import { channelMenu, changeNickname, leaveServer, personMenu, serverMenu, toggleMuted } from './menus.tsx';
@@ -34,6 +36,7 @@ export function Shell({ route, children }: { route: Route; children: ReactNode }
         {children}
         {route.page === 'home' && <div className="bg-lado [--fundo:var(--color-lado)] md:hidden"><Dock /></div>}
       </main>
+      <div ref={placeFrame} />
     </div>
   );
 }
@@ -334,7 +337,7 @@ function Dock() {
   return (
     <div className="shrink-0 p-2">
       <div className="rounded-lg bg-trilho [--fundo:var(--color-trilho)]">
-        {active && <VoicePanel viewing={viewing} />}
+        {active && <><VoicePanel viewing={viewing} /><MusicDock /></>}
         <div className="flex items-center gap-0.5 p-1.5">
           <Menu label="Seu status e perfil" up align="left" triggerClass="group flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left transition-colors hover:bg-s2 hover:[--fundo:var(--color-s2)] md:min-h-10" className="min-w-0 flex-1" trigger={<>
             <span className={`rounded-full ${speaking ? 'outline-2 outline-verde' : ''}`}><Avatar user={me} presence={me.status === 'invisible' ? 'offline' : me.status} className="size-8 text-xs" /></span>

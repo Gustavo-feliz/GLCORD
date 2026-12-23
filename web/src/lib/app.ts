@@ -40,6 +40,7 @@ export type Panel =
   | { name: 'server'; id: string; page?: string }
   | { name: 'new-server' }
   | { name: 'search' }
+  | { name: 'music' }
   | { name: 'profile'; userId: string };
 export const openPanel = (panel: Panel | null) => app.set({ panel });
 
@@ -50,7 +51,7 @@ const empty = {
 };
 
 export const app = createStore<AppState>({
-  status: 'loading', config: { signupCodeRequired: false, maxUploadMb: 500 }, toasts: [], confirm: null, ask: null, ...empty,
+  status: 'loading', config: { signupCodeRequired: false, maxUploadMb: 500, musicSearch: false }, toasts: [], confirm: null, ask: null, ...empty,
 });
 
 export const socket: Socket<ServerEvents, ClientEvents> = io({

@@ -13,6 +13,8 @@ export interface Config {
   stunUrls: string[];
   turnUrls: string[];
   turnSecret: string;
+  /** Chave da API do YouTube, só para buscar música pelo nome. Vazia = só por link. */
+  youtubeKey: string;
   /** O repetidor de chamadas que roda junto com o site. null = desligado. */
   relay: { port: number; address: string; secret: string } | null;
   /** Tempo que uma pessoa sem conexão continua na chamada antes de sair. */
@@ -57,6 +59,7 @@ export function loadConfig(): Config {
     stunUrls: list(process.env.STUN_URLS ?? 'stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478'),
     turnUrls,
     turnSecret,
+    youtubeKey: process.env.YOUTUBE_API_KEY?.trim() ?? '',
     relay,
     reconnectGraceMs: 30_000,
   };

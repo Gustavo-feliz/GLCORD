@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { PeerInfo } from '../../../shared/types.ts';
 import { call, engine, isMe } from '../call/engine.ts';
 import { media } from '../call/media.ts';
@@ -10,6 +10,8 @@ import { personMenu } from '../shell/menus.tsx';
 import { onMenu } from '../ui/ContextMenu.tsx';
 import { EarsOff, Expand, MicOff, Screen, Signal } from '../ui/icons.tsx';
 import { Avatar } from '../ui/parts.tsx';
+import { music } from '../call/music.ts';
+import { MusicTile } from './Music.tsx';
 import { LiveVideo } from '../ui/video.tsx';
 
 const GAP = 8;
@@ -35,6 +37,7 @@ export function Stage({ openPerson }: { openPerson: (peerId: string) => void }) 
   const mine = useStore(call, (s) => s.screen);
   const shared = peers.find((p) => p.peerId === watching && p.screen);
   const sharers = peers.filter((p) => p.screen && !isMe(p));
+  const bot = useStore(music, (s) => s.state !== null);
   const viewers = useStore(call, (s) => s.peers.filter((p) => p.watching === s.myPeerId).length);
   return (
     <>
@@ -50,28 +53,42 @@ export function Stage({ openPerson }: { openPerson: (peerId: string) => void }) 
           <SharedScreen key={shared.peerId} peer={shared} sharers={sharers} />
           <ul className="flex h-[104px] shrink-0 gap-2 overflow-x-auto pt-2 sm:h-32 sm:justify-center">
             {peers.map((p) => <li key={p.peerId} className="aspect-[4/3] h-full shrink-0 sm:aspect-video"><Tile peer={p} open={openPerson} small /></li>)}
+            {bot && <li className="aspect-[4/3] h-full shrink-0 sm:aspect-video"><MusicTile small /></li>}
           </ul>
         </>
-      ) : <Grid peers={peers} open={openPerson} />}
+      ) : <Grid peers={peers} open={openPerson} bot={bot} />}
     </>
   );
 }
 
-function Grid({ peers, open }: { peers: PeerInfo[]; open: (peerId: string) => void }) {
+const phone = matchMedia('(max-width: 639px)');
+const useNarrow = () => useSyncExternalStore((fn) => (phone.addEventListener('change', fn), () => phone.removeEventListener('change', fn)), () => phone.matches);
+
+function Grid({ peers, open, bot }: { peers: PeerInfo[]; open: (peerId: string) => void; bot: boolean }) {
+  // No celular os quadros são pequenos demais para o player do YouTube: ele ganha uma faixa própria em cima.
+  const narrow = useNarrow();
+  const video = useStore(music, (s) => s.state?.queue[0]?.kind === 'youtube' && !s.off);
+  const above = bot && video && narrow;
+  const inside = bot && !above;
+  const count = Math.max(1, peers.length + (inside ? 1 : 0));
   const box = useRef<HTMLUListElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const el = box.current!;
-    const measure = () => setSize(fitTiles(el.clientWidth, el.clientHeight, Math.max(1, peers.length), el.clientWidth < 640));
+    const measure = () => setSize(fitTiles(el.clientWidth, el.clientHeight, count, el.clientWidth < 640));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [peers.length]);
+  }, [count]);
   return (
+    <>
+    {above && <div className="mb-2 h-[260px] shrink-0"><MusicTile /></div>}
     <ul ref={box} className="flex min-h-0 flex-1 flex-wrap content-center justify-center gap-2 overflow-hidden">
       {peers.map((p) => <li key={p.peerId} style={{ width: size.w, height: size.h }}><Tile peer={p} open={open} /></li>)}
+      {inside && <li style={{ width: size.w, height: size.h }}><MusicTile /></li>}
     </ul>
+    </>
   );
 }
 

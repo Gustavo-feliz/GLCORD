@@ -1,3 +1,4 @@
+import type { FastifyReply } from 'fastify';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { open, readdir, rename, rm, stat, statfs, truncate, writeFile } from 'node:fs/promises';
@@ -46,7 +47,7 @@ interface MessageRow {
 
 const SELECT = `
   SELECT m.id, m.call_id, m.user_id, m.client_id, m.text, m.reply_to, m.created_at, m.deleted, m.edited_at, m.pinned, m.system, u.name, u.avatar, u.color, u.status_text,
-         f.id AS file_id, f.name AS file_name, f.size AS file_size, f.kind AS file_kind,
+         f.id AS file_id, f.name AS file_name, f.size AS file_size, CASE WHEN f.mime LIKE 'audio/%' THEN 'audio' ELSE f.kind END AS file_kind,
          ru.name AS reply_author, r.text AS reply_text, rf.name AS reply_file, r.deleted AS reply_deleted
   FROM messages m JOIN users u ON u.id = m.user_id
   LEFT JOIN files f ON f.id = m.file_id
@@ -79,7 +80,7 @@ export const getMessage = (db: Db, id: number) => {
   return row && toMessage(db, row);
 };
 
-interface FileRow {
+export interface FileRow {
   id: string;
   call_id: string;
   user_id: string;
@@ -313,7 +314,7 @@ export const chatRoutes: Routes = (app, ctx) => {
         await handle.read(head, 0, 64, 0).finally(() => handle.close());
         const type = sniff(head) ?? { mime: 'application/octet-stream', kind: 'file' as const };
         await rename(partial(file), path.join(dirs.uploads, file.stored_name));
-        db.run('UPDATE files SET done = 1, mime = ?, kind = ? WHERE id = ?', type.mime, type.kind, file.id);
+        db.run('UPDATE files SET done = 1, mime = ?, kind = ? WHERE id = ?', type.mime, type.kind === 'audio' ? 'video' : type.kind, file.id); // O banco só conhece imagem, vídeo e arquivo: música é vídeo com mime de áudio.
         file.done = 1;
       }
       return { id: file.id, received: now, size: file.size, done: file.done === 1 } satisfies UploadStatus;
@@ -334,16 +335,21 @@ export const chatRoutes: Routes = (app, ctx) => {
     const file = db.get<FileRow>('SELECT * FROM files WHERE id = ? AND done = 1', param(request, 'id'));
     if (!file) throw new HttpError(404, 'Esse arquivo não existe mais.');
     memberCall(db, file.call_id, request.user.id);
-    const inline = file.kind !== 'file' && (request.query as { baixar?: string }).baixar === undefined;
-    reply
-      .type(inline ? file.mime : 'application/octet-stream')
-      .header('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`)
-      .header('Content-Security-Policy', "default-src 'none'; sandbox")
-      // no-cache = pode guardar, mas pergunta ao servidor (que confere o acesso) antes de usar.
-      .header('Cache-Control', 'private, no-cache');
-    return reply.sendFile(file.stored_name, dirs.uploads, { cacheControl: false, contentType: false });
+    return sendStored(ctx, reply, file, (request.query as { baixar?: string }).baixar === undefined);
   });
 };
+
+/** Entrega um arquivo guardado. Quem chama já conferiu o acesso. */
+export function sendStored({ dirs }: Ctx, reply: FastifyReply, file: FileRow, open: boolean) {
+  const inline = open && file.kind !== 'file';
+  reply
+    .type(inline ? file.mime : 'application/octet-stream')
+    .header('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}`)
+    .header('Content-Security-Policy', "default-src 'none'; sandbox")
+    // no-cache = pode guardar, mas pergunta ao servidor (que confere o acesso) antes de usar.
+    .header('Cache-Control', 'private, no-cache');
+  return reply.sendFile(file.stored_name, dirs.uploads, { cacheControl: false, contentType: false });
+}
 
 /** Apaga envios abandonados há mais de um dia e arquivos sem dono no disco. */
 export async function cleanUploads(ctx: Ctx) {

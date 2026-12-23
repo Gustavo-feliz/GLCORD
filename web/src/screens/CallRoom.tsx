@@ -3,6 +3,7 @@ import { BOARD, type BoardSound } from '../../../shared/constants.ts';
 import { Chat } from '../chat/Chat.tsx';
 import { chat, chatActions } from '../chat/store.ts';
 import { call, canShareScreen, engine } from '../call/engine.ts';
+import { music } from '../call/music.ts';
 import { devices, media } from '../call/media.ts';
 import { app, openPanel } from '../lib/app.ts';
 import { can, tintIn } from '../lib/rooms.ts';
@@ -12,7 +13,7 @@ import { useStore } from '../lib/store.ts';
 import { useCode } from '../lib/streamer.ts';
 import { leaveCall } from '../shell/Shell.tsx';
 import { favorites, noteEmoji } from '../ui/EmojiPicker.tsx';
-import { AddPerson, Back, Cam, CamOff, Chat as ChatIcon, Close, Ears, EarsOff, Hangup, Mic, MicOff, Music, Phone, Screen, ScreenOff, Sound } from '../ui/icons.tsx';
+import { AddPerson, Back, Cam, CamOff, Chat as ChatIcon, Close, Ears, EarsOff, Hangup, Mic, MicOff, Music, Phone, Screen, ScreenOff, Smile, Sound } from '../ui/icons.tsx';
 import { InvitePanel } from '../ui/InvitePanel.tsx';
 import { CopyButton, Dialog, Menu } from '../ui/parts.tsx';
 import { PersonDialog } from './PersonDialog.tsx';
@@ -154,18 +155,19 @@ function Controls() {
   const talk = useStore(device, (s) => s.inputMode === 'talk');
   const roomId = useStore(call, (s) => s.call!.id);
   const screen = useStore(call, (s) => s.screen);
+  const playing = useStore(music, (s) => s.state?.playing ?? false);
   const open = useStore(chat, (s) => s.open);
   const unread = useStore(app, (s) => (open ? 0 : (s.unread[roomId]?.count ?? 0)));
   const live = micOn && !deaf && mic !== null;
   const tip = (text: string, key: string) => (key ? `${text} (${comboText(key)})` : text);
   // Desligado fica vermelho, para ninguém falar mudo sem perceber.
-  const base = 'relative grid size-12 shrink-0 place-items-center rounded-full transition-[background-color,color,scale] duration-150 active:scale-94';
+  const base = 'relative grid size-12 shrink-0 max-[410px]:size-11 place-items-center rounded-full transition-[background-color,color,scale] duration-150 active:scale-94';
   const plain = `${base} bg-s2 text-papel hover:bg-linha`;
   const off = `${base} bg-[color-mix(in_srgb,var(--color-perigo)_24%,var(--color-trilho))] text-[color-mix(in_srgb,var(--color-perigo)_70%,var(--color-papel))] hover:bg-[color-mix(in_srgb,var(--color-perigo)_34%,var(--color-trilho))]`;
   const on = `${base} bg-papel text-tinta hover:bg-suave`;
   return (
     <footer className={`flex shrink-0 justify-center px-2 pt-2 pb-[max(14px,env(safe-area-inset-bottom))] ${open ? 'max-lg:[@media(max-height:500px)]:hidden' : ''}`}>
-      <div className="flex items-center gap-1.5 rounded-full bg-lado p-1.5 [box-shadow:var(--shadow-alto)] min-[400px]:gap-2">
+      <div className="flex items-center gap-1 rounded-full bg-lado p-1.5 [box-shadow:var(--shadow-alto)] min-[400px]:gap-2">
         <button type="button" className={live ? plain : off} aria-busy={micBusy} aria-label={live ? 'Desligar microfone' : 'Ligar microfone'} title={tip(live ? (talk ? `Segure ${comboText(keys.talk)} para falar` : 'Desligar microfone') : 'Ligar microfone', keys.mic)} onClick={devices.toggleMic}>{live ? <Mic /> : <MicOff />}</button>
         <button type="button" className={`${deaf ? off : plain} max-sm:hidden`} aria-label={deaf ? 'Voltar a ouvir' : 'Parar de ouvir'} title={tip(deaf ? 'Voltar a ouvir' : 'Parar de ouvir', keys.deaf)} onClick={devices.toggleDeaf}>{deaf ? <EarsOff /> : <Ears />}</button>
         <button type="button" className={camOn ? on : plain} aria-busy={camBusy} aria-label={camOn ? 'Desligar câmera' : 'Ligar câmera'} title={tip(camOn ? 'Desligar câmera' : 'Ligar câmera', keys.cam)} onClick={devices.toggleCam}>{camOn ? <Cam /> : <CamOff />}</button>
@@ -180,12 +182,13 @@ function Controls() {
             ))}
           </Menu>
         ))}
-        <Menu label="Reações e sons" up wide align="center" triggerClass={plain} trigger={<Music />}>{() => <Fun />}</Menu>
+        <Menu label="Reações e sons" up wide align="center" triggerClass={plain} trigger={<Smile />}>{() => <Fun />}</Menu>
+        <button type="button" className={playing ? `${base} bg-verde text-sobre hover:brightness-110` : plain} aria-label="Música" title="Tocar música para todos" onClick={() => openPanel({ name: 'music' })}><Music /></button>
         <button type="button" className={open ? on : plain} aria-label={unread ? `Chat, ${unread} novas` : 'Chat'} title="Chat" aria-expanded={open} onClick={() => chatActions.setOpen(!open)}>
           <ChatIcon />
           {unread > 0 && <span className="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full border-3 border-lado bg-perigo px-1 text-[11px] font-bold text-white box-content">{unread > 99 ? '99+' : unread}</span>}
         </button>
-        <button type="button" className={`${base} w-16 bg-perigo text-white hover:brightness-90 sm:ml-1`} aria-label="Sair da chamada" title="Sair da chamada" onClick={() => leaveCall(true)}><Hangup /></button>
+        <button type="button" className={`${base} w-16 max-[410px]:w-13 bg-perigo text-white hover:brightness-90 sm:ml-1`} aria-label="Sair da chamada" title="Sair da chamada" onClick={() => leaveCall(true)}><Hangup /></button>
       </div>
     </footer>
   );

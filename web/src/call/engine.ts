@@ -1,4 +1,4 @@
-import type { CallDetails, IceServer, PeerInfo, PeerState, ScreenMode, TrackSlot } from '../../../shared/types.ts';
+import type { CallDetails, IceServer, MusicState, PeerInfo, PeerState, ScreenMode, TrackSlot } from '../../../shared/types.ts';
 import { app, beforeSignOut, socket, toast } from '../lib/app.ts';
 import { currentPath, navigate, roomPath } from '../lib/router.ts';
 import { device, settings } from '../lib/settings.ts';
@@ -59,6 +59,10 @@ interface Remote {
   everConnected: boolean;
   counted: { lost: number; got: number };
 }
+
+/** O bot de música começa do ponto em que a chamada está. */
+const joined: ((music: MusicState | null) => void)[] = [];
+export const onJoined = (fn: (music: MusicState | null) => void) => void joined.push(fn);
 
 const remotes = new Map<string, Remote>();
 let ice: IceServer[] = [];
@@ -385,6 +389,7 @@ socket.on('connect', () => {
     ice = reply.ice;
     for (const { link } of remotes.values()) link.setIce(ice);
     applyRoster(reply.peers);
+    joined.forEach((fn) => fn(reply.music));
     for (const [peerId, remote] of remotes) if (remote.downSince !== null || remote.link.pc.signalingState !== 'stable') retry(peerId, 0);
   });
 });
@@ -455,6 +460,7 @@ export const engine = {
       ice = reply.ice;
       call.set({ phase: 'in', since: Date.now() });
       applyRoster(reply.peers);
+      joined.forEach((fn) => fn(reply.music));
       let beats = 0;
       ticker = setInterval(() => {
         tick();

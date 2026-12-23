@@ -14,11 +14,14 @@ import { Hub, sameOrigin } from './hub.ts';
 import { Limiter } from './limiter.ts';
 import { dmRoutes } from './dms.ts';
 import { peopleRoutes } from './people.ts';
+import { musicRoutes } from './music.ts';
 import { Relay } from './relay.ts';
 import { serverRoutes } from './servers.ts';
 
 const PAGE_CSP = [
-  "default-src 'self'", "img-src 'self' blob: data:", "media-src 'self' blob:", "style-src 'self' 'unsafe-inline'",
+  "default-src 'self'", "img-src 'self' blob: data: https://i.ytimg.com", "media-src 'self' blob:", "style-src 'self' 'unsafe-inline'",
+  // O player do YouTube, usado pelo bot de música. O script só é carregado quando alguém põe um vídeo para tocar.
+  "script-src 'self' https://www.youtube.com", 'frame-src https://www.youtube-nocookie.com https://www.youtube.com',
   "connect-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
 ].join('; ');
 
@@ -87,7 +90,7 @@ export async function buildApp(config: Config, logger: boolean | object = false)
       request.user = session.user;
       request.sessionHash = session.tokenHash;
     });
-    for (const routes of [accountRoutes, peopleRoutes, callRoutes, dmRoutes, serverRoutes, chatRoutes]) routes(secured, ctx);
+    for (const routes of [accountRoutes, peopleRoutes, callRoutes, dmRoutes, serverRoutes, chatRoutes, musicRoutes]) routes(secured, ctx);
   });
 
   app.setNotFoundHandler((request, reply) => {

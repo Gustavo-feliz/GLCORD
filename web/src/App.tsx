@@ -10,6 +10,7 @@ import { CallRoom } from './screens/CallRoom.tsx';
 import { Enter } from './screens/Enter.tsx';
 import { Home } from './screens/Home.tsx';
 import { Lobby } from './screens/Lobby.tsx';
+import { MusicPanel } from './screens/Music.tsx';
 import { DmView, InvitePage, ServerView } from './screens/Rooms.tsx';
 import { Shell } from './shell/Shell.tsx';
 import { ContextMenu } from './ui/ContextMenu.tsx';
@@ -76,6 +77,7 @@ function Panels() {
         : panel.name === 'server' ? <ServerSettings key={panel.page} id={panel.id} page={panel.page} />
         : panel.name === 'new-server' ? <NewServer />
         : panel.name === 'search' ? <QuickSwitch />
+        : panel.name === 'music' ? <MusicPanel />
         : <ProfileDialog key={panel.userId} userId={panel.userId} />}
     </Suspense>
   );

@@ -9,6 +9,7 @@ services:
       SIGNUP_CODE: ${SIGNUP_CODE:-}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-500}
       STUN_URLS: ${STUN_URLS:-stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478}
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
       RELAY_PUBLIC: ${RELAY_PUBLIC:-}
       TURN_URLS: ${TURN_URLS:-}
       TURN_SECRET: ${TURN_SECRET:-}

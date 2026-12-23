@@ -1,6 +1,6 @@
 {
   "name": "glcord",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "private": true,
   "type": "module",
   "description": "Chamadas com voz, câmera, tela e chat para um grupo de amigos.",

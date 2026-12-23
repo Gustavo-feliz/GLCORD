@@ -196,7 +196,7 @@ export interface PeerInfo extends PeerState {
   reconnecting: boolean;
 }
 
-export type FileKind = 'image' | 'video' | 'file';
+export type FileKind = 'image' | 'video' | 'audio' | 'file';
 
 export interface ChatFile {
   id: string;
@@ -232,6 +232,8 @@ export interface UploadStatus {
 export interface SiteConfig {
   signupCodeRequired: boolean;
   maxUploadMb: number;
+  /** Dá para procurar música pelo nome? */
+  musicSearch: boolean;
 }
 
 export interface IceServer {
@@ -254,6 +256,32 @@ export interface Signal {
   slots?: Record<string, TrackSlot>;
   candidate?: { candidate?: string; sdpMid?: string | null; sdpMLineIndex?: number | null; usernameFragment?: string | null } | null;
 }
+
+export interface MusicFound {
+  videoId: string | null;
+  title: string;
+  author: string;
+  thumb: string | null;
+}
+export interface Track extends MusicFound {
+  id: string;
+  kind: 'youtube' | 'file';
+  by: PublicUser;
+}
+/** O que o bot de música está tocando em uma chamada. A primeira da fila é a atual. */
+export interface MusicState {
+  callId: string;
+  queue: Track[];
+  playing: boolean;
+  /** Segundo da faixa no momento em que o servidor mandou isto. */
+  position: number;
+  loop: 'off' | 'one' | 'all';
+}
+export type MusicAction =
+  | { do: 'play' | 'pause' | 'next' | 'stop' | 'shuffle' }
+  | { do: 'seek'; to: number }
+  | { do: 'loop'; mode: MusicState['loop'] }
+  | { do: 'remove' | 'jump' | 'ended' | 'failed'; id: string };
 
 export interface SyncState {
   me: Me;
@@ -291,6 +319,7 @@ export interface ServerEvents {
   /** Quem cuida do servidor levou esta pessoa para outro canal de voz. */
   'call:move': (data: { callId: string }) => void;
   'call:fun': (data: { callId: string; peerId: string; kind: 'sound' | 'emoji'; value: string }) => void;
+  music: (data: { callId: string; state: MusicState | null }) => void;
   'call:code': (data: { callId: string; code: string }) => void;
   'chat:new': (message: ChatMessage) => void;
   'chat:update': (message: ChatMessage) => void;
@@ -302,13 +331,14 @@ export interface ClientEvents {
   'call:unsubscribe': (data: { callId: string }) => void;
   'call:join': (
     data: { callId: string; peerId: string; state: PeerState },
-    ack: Ack<{ peers: PeerInfo[]; ice: IceServer[] }>,
+    ack: Ack<{ peers: PeerInfo[]; ice: IceServer[]; music: MusicState | null }>,
   ) => void;
   'call:leave': () => void;
   'server:open': (data: { serverId: string }, ack: Ack<{ members: ServerMember[] }>) => void;
   read: (data: { callId: string; id: number }) => void;
   typing: (data: { callId: string }) => void;
   'call:fun': (data: { kind: 'sound' | 'emoji'; value: string }) => void;
+  music: (action: MusicAction) => void;
   'call:state': (state: Partial<PeerState>) => void;
   signal: (data: { to: string; signal: Signal }) => void;
 }

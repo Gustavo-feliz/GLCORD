@@ -39,7 +39,7 @@ export function Settings({ page }: { page?: string }) {
   return (
     <Frame title="Configurações" first={page} search header={<Card />} footer={<>
       <ActionButton className="flex min-h-11 w-full items-center gap-3 rounded-md px-2.5 text-left text-[15px] font-medium text-perigo transition-colors hover:bg-perigo hover:text-white md:min-h-8.5" run={signOut}><Leave className="size-[18px]" />Sair da conta</ActionButton>
-      <p className="px-2.5 pt-4 text-xs">GLCORD 3.0</p>
+      <p className="px-2.5 pt-4 text-xs">GLCORD 3.1</p>
     </>} groups={[
       ['Você', [
         { id: 'conta', name: 'Conta', icon: <Shield />, body: <Account />, words: 'nome, trocar senha, apagar conta' },
@@ -362,7 +362,7 @@ function Voice() {
       <Part title="Microfone">
         <Range label="Volume do microfone" value={d.inputVolume} min={0} max={2} step={0.05} text={percent(d.inputVolume)} change={(inputVolume) => setDevice({ inputVolume })} />
         <Range label="Volume do que você ouve" value={d.outputVolume} min={0} max={1} step={0.05} text={percent(d.outputVolume)} change={(outputVolume) => setDevice({ outputVolume })} />
-        <Range label="Abaixar o som da tela quando alguém fala" value={d.duck} min={0} max={0.9} step={0.1} text={d.duck ? percent(d.duck) : 'não abaixa'} change={(duck) => setDevice({ duck })} />
+        <Range label="Abaixar a música e o som da tela quando alguém fala" value={d.duck} min={0} max={0.9} step={0.1} text={d.duck ? percent(d.duck) : 'não abaixa'} change={(duck) => setDevice({ duck })} />
         <div className="flex items-center gap-4 py-3">
           <button type="button" className="btn" aria-pressed={testing} onClick={() => setTesting(!testing)}>{testing ? 'Parar teste' : 'Ouvir meu microfone'}</button>
           <span className="h-2 flex-1 overflow-hidden rounded-full bg-s2"><span ref={bar} className="block h-full bg-verde transition-[width] duration-75" /></span>

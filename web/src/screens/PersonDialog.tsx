@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import type { CSSProperties } from 'react';
 import { call, canSetVolume, engine, isMe } from '../call/engine.ts';
 import { api } from '../lib/api.ts';
 import { app, confirmAction, openPanel } from '../lib/app.ts';
@@ -42,15 +43,16 @@ export function PersonDialog({ peerId, onClose }: { peerId: string; onClose: () 
   );
 }
 
-export function Volume({ id, label }: { id: string; label: string }) {
-  const value = useStore(call, (s) => s.volumes[id] ?? 1);
+export function Volume({ id, label, value: fixed }: { id: string; label: string; value?: number }) {
+  const saved = useStore(call, (s) => s.volumes[id] ?? 1);
+  const value = fixed ?? saved;
   if (!canSetVolume) {
     return <button type="button" className="btn" aria-pressed={value === 0} onClick={() => engine.setVolume(id, value === 0 ? 1 : 0)}>{value === 0 ? 'Voltar a ouvir' : 'Silenciar para mim'}</button>;
   }
   return (
     <label className="block text-sm text-suave">
       <span className="flex justify-between">{label}<span className="font-mono text-papel">{Math.round(value * 100)}%</span></span>
-      <input type="range" min={0} max={1} step={0.05} value={value} onChange={(e) => engine.setVolume(id, Number(e.target.value))} />
+      <input type="range" min={0} max={1} step={0.05} value={value} style={{ '--cheio': `${value * 100}%` } as CSSProperties} onChange={(e) => engine.setVolume(id, Number(e.target.value))} />
     </label>
   );
 }

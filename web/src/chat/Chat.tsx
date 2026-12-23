@@ -12,6 +12,8 @@ import { onMenu, type MenuItem } from '../ui/ContextMenu.tsx';
 import { EmojiPicker, favorites, noteEmoji } from '../ui/EmojiPicker.tsx';
 import { Clock, Close, Copy, Download, FileIcon, More, Pencil, Pin, Plus, Reply, Search, Send, Smile, Sound, Trash, Wave } from '../ui/icons.tsx';
 import { Avatar, Dialog, Menu, Terminal } from '../ui/parts.tsx';
+import { COMMANDS, runCommand } from '../call/music.ts';
+import { PlayForAll } from '../screens/Music.tsx';
 import { canSpeak, say } from '../lib/speech.ts';
 import { Markup } from './markup.tsx';
 import { cancel, chat, chatActions, openRoom, readRoom, roomOf, sizeText, type Outgoing } from './store.ts';
@@ -306,6 +308,15 @@ function Attachment({ file, zoom }: { file: ChatFile; zoom: (file: ChatFile) => 
       </button>
     );
   }
+  if (media && file.kind === 'audio') {
+    return (
+      <figure className="mt-1 max-w-md rounded-md bg-lado p-3">
+        <figcaption className="mb-2 flex items-baseline justify-between gap-3 text-sm"><span className="truncate font-semibold">{file.name}</span><span className="shrink-0 font-mono text-xs text-suave">{sizeText(file.size)}</span></figcaption>
+        <audio src={src} controls preload="metadata" className="h-10 w-full" onError={() => setUnplayable(true)} />
+        <div className="mt-2 flex flex-wrap gap-2"><PlayForAll fileId={file.id} /><DownloadLink file={file} /></div>
+      </figure>
+    );
+  }
   if (media) {
     return (
       <figure className="mt-1 max-w-xl">
@@ -388,6 +399,13 @@ function Composer({ roomId, people, placeholder, server }: { roomId: string; peo
   const drawing = asking === undefined ? /(?:^|\s):([a-z0-9_]{1,24})$/.exec(text.slice(0, caret))?.[1] : undefined;
   const options = asking !== undefined ? [...people.map((p) => p.name), 'todos'].filter((n) => nameKey(n).startsWith(nameKey(asking))).slice(0, 6)
     : drawing ? (server?.emojis ?? []).filter((e) => e.name.includes(drawing)).map((e) => `${e.name}:`).slice(0, 6) : [];
+  const typed = /^\/(\w*)$/.exec(text)?.[1]?.toLowerCase();
+  const commands = typed === undefined ? [] : COMMANDS.filter((c) => c.name.startsWith(typed));
+  const command = (c: (typeof COMMANDS)[number]) => {
+    if (!c.arg) return void (runCommand(`/${c.name}`), setText(''));
+    setText(`/${c.name} `);
+    area.current?.focus();
+  };
   const complete = (name: string) => {
     const start = caret - (asking ?? drawing!).length;
     setText(`${text.slice(0, start)}${name} ${text.slice(caret)}`);
@@ -402,6 +420,7 @@ function Composer({ roomId, people, placeholder, server }: { roomId: string; peo
   const clearReply = () => chat.set({ replyTo: null });
   const send = () => {
     if (!text.trim()) return;
+    if (runCommand(text)) return setText('');
     chatActions.sendText(roomId, text.trim(), replyTo?.id);
     setText('');
     clearReply();
@@ -409,6 +428,11 @@ function Composer({ roomId, people, placeholder, server }: { roomId: string; peo
   };
   return (
     <div className="relative shrink-0 px-2 pb-1 sm:px-4">
+      {commands.length > 0 && (
+        <ul role="listbox" aria-label="Comandos do bot de música" className="popup surge absolute inset-x-4 bottom-full mb-1">
+          {commands.map((c, i) => <li key={c.name}><button type="button" role="option" aria-selected={i === picked % commands.length} className={`item ${i === picked % commands.length ? 'bg-s2' : ''}`} onPointerDown={(e) => (e.preventDefault(), command(c))}><span className="font-mono">/{c.name}{c.arg && <span className="text-fraco"> {c.arg}</span>}</span><span className="ml-auto truncate text-suave">{c.about}</span></button></li>)}
+        </ul>
+      )}
       {options.length > 0 && (
         <ul role="listbox" aria-label="Citar alguém" className="popup surge absolute inset-x-4 bottom-full mb-1">
           {options.map((name, i) => <li key={name}><button type="button" role="option" aria-selected={i === picked % options.length} className={`item ${i === picked % options.length ? 'bg-s2' : ''}`} onPointerDown={(e) => (e.preventDefault(), complete(name))}>{drawing ? <><img src={server!.emojis.find((x) => `${x.name}:` === name)?.url} alt="" className="size-6 object-contain" />:{name}</> : <>@{name}</>}{name === 'todos' && <span className="text-suave">chama todo mundo daqui</span>}</button></li>)}
@@ -443,6 +467,10 @@ function Composer({ roomId, people, placeholder, server }: { roomId: string; peo
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
+              if (commands.length > 0) {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') return e.preventDefault(), setPicked((picked + (e.key === 'ArrowDown' ? 1 : commands.length - 1)) % commands.length);
+                if (e.key === 'Tab' || e.key === 'Enter') return e.preventDefault(), command(commands[picked % commands.length]!);
+              }
               if (options.length > 0) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') return e.preventDefault(), setPicked((picked + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length);
                 if (e.key === 'Tab' || (e.key === 'Enter' && (asking || drawing))) return e.preventDefault(), complete(options[picked % options.length]!);

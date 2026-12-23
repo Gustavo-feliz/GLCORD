@@ -117,3 +117,8 @@ input[type='range']::-moz-range-thumb { width: 18px; height: 18px; background: w
 [data-still] {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* Player do YouTube do bot de música: fica por cima do espaço reservado para ele, e abaixo de menus e janelas. */
+.musica-moldura { position: fixed; top: 0; left: 0; z-index: 5; overflow: hidden; border-radius: var(--radius-md); background: #000; }
+.musica-moldura[hidden] { display: none; }
+.musica-moldura iframe { display: block; width: 100%; height: 100%; border: 0; }

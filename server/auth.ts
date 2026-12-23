@@ -76,6 +76,7 @@ export const publicAuthRoutes: Routes = (app, { db, config, limiter }) => {
   app.get('/api/config', (): SiteConfig => ({
     signupCodeRequired: config.signupCode !== '',
     maxUploadMb: Math.floor(config.maxUploadBytes / 1024 / 1024),
+    musicSearch: config.youtubeKey !== '',
   }));
 
   app.post('/api/auth/signup', async (request, reply) => {

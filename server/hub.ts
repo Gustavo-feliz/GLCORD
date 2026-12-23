@@ -8,6 +8,7 @@ import { pendingInvites, recentCalls, touchCall } from './calls.ts';
 import { findUser, type Ctx } from './context.ts';
 import { HttpError } from './errors.ts';
 import { iceServers } from './ice.ts';
+import { Jukebox, musicAction } from './music.ts';
 import { directRooms } from './dms.ts';
 import { friendIds, friendsState } from './people.ts';
 import { markRead, memberCall, memberIds, needFree, permsOf, roomPath, serverMemberIds, unreadOf, type RoomRow } from './rooms.ts';
@@ -60,6 +61,8 @@ export class Hub {
   /** Uma pessoa está em no máximo uma chamada, por um aparelho só. */
   private readonly peers = new Map<string, Peer>();
   private readonly memberTimers = new Map<string, NodeJS.Timeout>();
+
+  readonly music = new Jukebox((callId, state) => this.toCall(callId).emit('music', { callId, state }));
 
   attach(ctx: Ctx, server: HttpServer) {
     this.ctx = ctx;
@@ -117,6 +120,10 @@ export class Hub {
        JOIN call_members o ON o.call_id = c.id AND o.user_id <> m.user_id WHERE m.user_id = ?`, userId,
     ).map((r) => r.id);
     return [...new Set([...friendIds(this.ctx.db, userId), ...talking])];
+  }
+
+  callOf(userId: string): string | undefined {
+    return this.peers.get(userId)?.callId;
   }
 
   isIn(callId: string, userId: string) {
@@ -327,6 +334,7 @@ export class Hub {
     clearTimeout(peer.timer);
     if (this.peers.get(peer.user.id) !== peer) return;
     this.peers.delete(peer.user.id);
+    if (this.countIn(peer.callId) === 0) this.music.clear(peer.callId);
     for (const other of this.inCall(peer.callId)) if (other.watching === peer.peerId) other.watching = null;
     this.pushRoster(peer.callId);
     this.pushVoice(peer.serverId);
@@ -426,7 +434,7 @@ export class Hub {
       this.pushPresence(user.id);
       this.pushInvites(user.id);
       if (room.kind === 'call') this.pushRecents(...memberIds(ctx.db, callId));
-      return { peers: this.roster(callId), ice: iceServers(ctx.config, user.id) };
+      return { peers: this.roster(callId), ice: iceServers(ctx.config, user.id), music: this.music.state(callId) };
     }));
 
     socket.on('call:leave', () => {
@@ -444,6 +452,13 @@ export class Hub {
       } else {
         this.pushRoster(peer.callId);
       }
+    }));
+
+    socket.on('music', guard(musicAction, (action) => {
+      const peer = this.peerOf(socket);
+      if (!peer) return;
+      ctx.limiter.hit(`music-act:${user.id}`, 60, 10_000);
+      this.music.act(peer.callId, user.id, action, this.countIn(peer.callId));
     }));
 
     const lastFun = { sound: 0, emoji: 0 };

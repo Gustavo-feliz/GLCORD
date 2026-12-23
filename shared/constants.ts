@@ -15,6 +15,24 @@ export const DEFAULT_PERMS = PERMS.invite;
 /** Painel de sons da chamada. */
 export const BOARD = ['palmas', 'buzina', 'tambor', 'grilo', 'vitoria', 'derrota', 'suspense', 'sino'] as const;
 export type BoardSound = (typeof BOARD)[number];
+export const MAX_TRACKS = 100;
+
+/** O código do vídeo, de qualquer jeito que o YouTube escreve o link. null = não é um vídeo do YouTube. */
+export function youtubeId(raw: string): string | null {
+  const text = raw.trim();
+  let url: URL;
+  try {
+    url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase().replace(/^(www|m|music)\./, '');
+  const id = host === 'youtu.be' ? url.pathname.split('/')[1]
+    : host === 'youtube.com' || host === 'youtube-nocookie.com' ? (url.searchParams.get('v') ?? /^\/(?:shorts|live|embed|v)\/([^/]+)/.exec(url.pathname)?.[1])
+    : undefined;
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
+}
+
 export const EMOJI_NAME = /^[a-z0-9_]{2,24}$/;
 export const MAX_EMOJIS = 60;
 

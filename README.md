@@ -33,6 +33,7 @@ Para desligar, feche a janela ou aperte `Ctrl+C`.
 - **Criar um servidor:** botão `+` na barra da esquerda. Escolha um modelo (amigos, jogos, estudo ou vazio) e ele já vem com os canais prontos. Mande o convite `SV-…` para os amigos; o link também serve para quem ainda não tem conta.
 - **Cuidar do servidor:** clique no nome dele, depois em Configurações do servidor. Ali ficam cargos, canais privados, modo lento, limite de pessoas na voz, emojis próprios, boas-vindas e o registro do que foi feito.
 - **Botão direito** em servidor, canal, pessoa ou mensagem abre as opções dele: apelido, castigo, levar para outro canal de voz, silenciar, copiar link.
+- **Música na chamada:** botão da nota musical, ou `/tocar <link do YouTube>` no chat. Também aceita arquivo (MP3, M4A, OGG, WAV, FLAC). Todos ouvem no mesmo ponto; o volume é de cada um. Outros comandos: `/pular`, `/pausar`, `/continuar`, `/parar`, `/fila`, `/volume 40`.
 - **Voz conectada**, embaixo à esquerda, mostra o ping e se a chamada está direta ou pelo repetidor.
 - **Conversa direta e ligação:** clique em um amigo na tela inicial.
 - **Chamada rápida:** Criar chamada, na tela inicial, gera um código `GL-…` que funciona sem servidor nenhum.
@@ -127,7 +128,14 @@ Copie `.env.example` para `.env`, mude o que quiser e reinicie.
 | `DATA_DIR` | Onde ficam os dados. Padrão: `data`. |
 | `STUN_URLS` | Ajuda os navegadores a se acharem. Já vem pronto. |
 | `RELAY_PUBLIC`, `RELAY_PORT` | Repetidor embutido: endereço que os outros alcançam (`dominio:porta`) e porta em que ele escuta. No Railway não precisa preencher. |
+| `YOUTUBE_API_KEY` | Liga a busca de música pelo nome. Sem ela, só por link. |
 | `TURN_URLS`, `TURN_SECRET` | Servidor TURN separado, opcional. |
+
+**Buscar música pelo nome (opcional).** O Google dá uma chave de graça, com limite de 100 buscas por dia:
+
+1. Em [console.cloud.google.com](https://console.cloud.google.com), crie um projeto e ative a **YouTube Data API v3**.
+2. Em **Credenciais**, crie uma **chave de API** e restrinja a chave a essa API.
+3. Coloque em `YOUTUBE_API_KEY` (no Railway, em **Variables**).
 
 **Alguém esqueceu a senha?** Rode no computador do servidor. Ele mostra uma senha nova:
 
@@ -143,6 +151,7 @@ No Docker: `docker compose exec glcord node dist/server/reset-password.js "Nome 
 - O som da tela depende do navegador e do sistema. No Chrome e no Edge do Windows, marque a opção de compartilhar o áudio na janela de escolha. Firefox e Safari não enviam.
 - "Apertar para falar" só funciona com o GLCORD na frente: o navegador não enxerga teclas quando outro programa está aberto.
 - Avisos no computador aparecem enquanto a aba do GLCORD estiver aberta, mesmo atrás de outra janela.
+- A música do YouTube toca no player oficial, no navegador de cada pessoa: por isso o vídeo fica à vista, pode ter anúncio para alguns e o som sai na caixa padrão do aparelho. Alguns vídeos são proibidos de tocar fora do YouTube, e o site avisa.
 - No iPhone a página não controla o volume: dá para silenciar uma pessoa, não para abaixar.
 - Quem compartilha envia uma cópia da tela para cada pessoa que assiste. Com muita gente, a internet de quem compartilha é o limite.
 
