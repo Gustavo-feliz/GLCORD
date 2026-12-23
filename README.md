@@ -83,7 +83,7 @@ Para levar as contas e o histórico do seu computador, copie a pasta `data` para
 
 Atualizar: `git pull && docker compose --profile dominio up -d --build`.
 
-Não use a Vercel: ela não guarda arquivos em disco, e o GLCORD guarda ali as contas, as mensagens e os envios.
+A Vercel não roda o GLCORD: ela não guarda arquivos em disco, e é ali que ficam as contas, as mensagens e os envios. O `vercel.json` só faz o endereço da Vercel levar para o site no Railway. Se o endereço do Railway mudar, troque ali também.
 
 ### TURN (opcional)
 
